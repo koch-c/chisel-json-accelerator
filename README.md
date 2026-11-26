@@ -1,8 +1,15 @@
 # JAW - JSON Accelerator in Wires
 
-This repo contains the Chisel code for a hardware-accelerated JSON
-parser that accepts
-[`JSONPath`](https://goessner.net/articles/JsonPath/) queries.
+JAW is a hardware generator for extracting fields from JSON on an FPGA.
+We tell it which fields to look for, how to represent them, and which
+records to keep. It then generates a circuit that turns a stream of JSON
+bytes into binary records that other hardware can use.
+
+We designed JAW to be one stage in a larger FPGA pipeline, not a drop-in
+replacement for a CPU JSON parser. Our goal is for JAW to keep up with
+incoming data so that parsing doesn't become the bottleneck and we
+wanted our implementation to be lightweight, so there is plenty of room
+on the FPGA board to implement other parts of the pipeline.
 
 ## Motivation
 
@@ -281,13 +288,19 @@ a Nexys 4 DDR and run the following with Vivado (we used 2026.1) and
 Scala CLI:
 
 ```bash
+# Generate SystemVerilog from Chisel.
 sbt 'runMain GenerateAcceleratorTop'
+# Build the FPGA bitstream.
 vivado -mode batch -source fpga/create_project.tcl -tclargs build
+# Program the board over USB-JTAG.
 vivado -mode batch -source fpga/program.tcl
+# Run the UART smoke test. Note, you should press the reset button
+# before you run this
 scala-cli run fpga/TestFpga.scala -- /dev/ttyUSB1
 ```
 
-Use your board’s UART port if it differs from `/dev/ttyUSB1`. The smoke
+Note, press the boards center button to reset the FPGA before running
+the smoke tests. Use your board’s UART port if it differs from `/dev/ttyUSB1`. The smoke
 test should report `PASS` for all four requests.
 
 For manual testing, use **115200 baud, 8N1, no flow control**.
