@@ -213,11 +213,11 @@ flowchart LR
 
 ### Parameterization
 
-Our hardware generator takes a `JsonPathConfig`. This is where we tell
-JAW which fields to extract, how to represent them, and which records to
-keep. The configuration is compiled into the generated hardware. JAW
-supports paths made up of object keys: for example, we write
-`$.user.name` as `Seq("user", "name")`.
+Our hardware generator is parameterized using `JsonPathConfig`. This is
+where we tell JAW which fields to extract, how to represent them, and
+which records to keep. The configuration is compiled into the generated
+hardware. JAW supports paths made up of object keys: for example, we
+write `$.user.name` as `Seq("user", "name")`.
 
 | Parameter                         | Explanation                                                                                                                                                                                                                                 |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -272,6 +272,25 @@ kept response for this configuration is **44 bytes**: 1 outcome byte + 1
 status byte + 8 ID bytes + 2 length bytes + 32 string bytes. There is no
 trailing newline. If we change the input to `"id":43`, JAW sends just
 `00`, because `id` does not pass the specified filter.
+
+## Running and testing JAW
+
+With Java 17 and `sbt` installed, run `sbt test` from the repository
+root for the simulation tests. To test on hardware, connect and power on
+a Nexys 4 DDR and run the following with Vivado (we used 2026.1) and
+Scala CLI:
+
+```bash
+sbt 'runMain GenerateAcceleratorTop'
+vivado -mode batch -source fpga/create_project.tcl -tclargs build
+vivado -mode batch -source fpga/program.tcl
+scala-cli run fpga/TestFpga.scala -- /dev/ttyUSB1
+```
+
+Use your board’s UART port if it differs from `/dev/ttyUSB1`. The smoke
+test should report `PASS` for all four requests.
+
+For manual testing, use **115200 baud, 8N1, no flow control**.
 
 ## Agile Development
 
