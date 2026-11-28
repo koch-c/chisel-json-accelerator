@@ -307,7 +307,11 @@ the smoke tests. Use your board’s UART port if it differs from
 `/dev/ttyUSB1`. The smoke test should report `PASS` for all four
 requests.
 
-For manual testing, use **115200 baud, 8N1, no flow control**.
+For manual testing, use **115200 baud, 8N1, no flow control**. Send one
+JSON object followed by LF, with at most 4,096 bytes including the LF.
+Wait for the complete binary reply before sending the next object or the
+receiver may drop bytes.
+<!-- TODO: Change the byt limit if it becomes configurable -->
 
 ### Scala Library
 
