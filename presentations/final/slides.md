@@ -34,11 +34,13 @@ layout: cover
 
 # What We Build
 
-- Chisel generator for FPGA JSON extraction
-- Build-time fields, types, and filters
-- JSON bytes → typed binary records
+- A hardware generator that creates a JSON Parser
+- Uses a subset of [`JSONPath`](https://www.rfc-editor.org/info/rfc9535/) for querying
+- Every query generates new hardware! 
+    - A new query requires regenerating hardware
+- JSON bytes in, typed binary records out
 - One stage in a hardware pipeline
-- Parse JSON at line rate
+- Parse single-line JSON at line rate
 
 <div class="grid grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-3 mt-7">
   <div class="h-44 rounded-lg border border-slate-200 bg-slate-50 p-4">
@@ -169,20 +171,133 @@ flowchart LR
 
 ---
 
-# Design Process: From LED to Typed Records
+# Parameterization
+
+- We use `JsonPathConfig` to parameterize the generator.
+- `fields` sets paths, types, and output order.
+- `filters` keeps only records with `id == 42` in this example.
+
+```scala
+val config = JsonPathConfig(
+  fields = Seq(
+    FieldSpec(Seq("id"), ValueType.Int64),
+    FieldSpec(Seq("user", "name"), ValueType.String, stringBytes = 32)
+  ),
+  filters = Seq(
+    FilterSpec(Seq("id"), CompareOp.Eq, IntLit(BigInt(42)))
+  )
+)
+```
+
+- **Example**
+```text
+{"user":{"name":"Ada"},"id":42}  -> id = 42, name = Ada
+{"user":{"name":"Ada"},"id":43}  -> rejected
+```
 
 ---
 
 # FPGA Resource Usage and Timing
+<!-- TODO: ADD -->
 
 ---
 
 # Core Latency and Throughput vs. UART Speed
+<!-- TODO: ADD -->
 
 ---
 
-# Live FPGA Demo
+# Scala Library
+<!-- TODO: Add if Søren finishes it -->
 
 ---
 
-# Takeaways
+<img class="block mx-auto mt-8 w-[640px]" src="/its-demo-time.jpg" alt="It’s demo time! A Cybertruck with cracked windows on stage.">
+
+---
+
+# Agile Development
+
+- **Git pre-commit hook:** uses sbt’s `scalafmtOnly` to format staged files.
+- GitHub Actions
+
+```yaml
+# Snippet
+- name: Check Scala formatting
+  run: sbt "scalafmtCheckAll; scalafmtSbtCheck"
+
+- name: Run tests
+  run: sbt test
+
+- name: Generate top-level Verilog
+  run: |
+    sbt "runMain GenerateAcceleratorTop"
+    test -s generated/AcceleratorTop.sv
+```
+
+---
+
+# Agile Design Process
+
+- **Build, deploy, repeat:** Test each milestone on the FPGA.
+- **MVP 1:** LED lights up on a key match.
+- **MVP 2:** Stream JSON over UART and extract nested fields.
+- Then we build the `extract` stage and returned raw JSON input.
+- And finally we build the `parser` and `output` stage and finished `JAW`.
+
+---
+layout: center
+---
+
+<pre class="jaw-terminal" :class="{ 'jaw-terminal-active': $nav.currentPage === $page }"><code>$ <span class="jaw-command">fortune | cowsay</span><span class="jaw-cow">
+ _____________________
+/ So long, and thanks \
+\ for all the fish.   /
+ ---------------------
+        \   ^__^
+         \  (oo)\_______
+            (__)\       )\/\
+                ||----w |
+                ||     ||</span></code></pre>
+
+<style>
+.jaw-terminal {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 36px 40px;
+  border-radius: 0;
+  background: #000;
+  color: #fff;
+  font: 45px/1.05 monospace;
+  text-align: left;
+  white-space: pre;
+}
+.jaw-terminal code {
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+.jaw-command {
+  display: inline-block;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .jaw-terminal-active .jaw-command {
+    animation: jaw-type 1.2s steps(16) 0.25s both;
+  }
+  .jaw-terminal-active .jaw-cow {
+    animation: jaw-print 0s linear 1.6s both;
+  }
+}
+@keyframes jaw-type {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0); }
+}
+@keyframes jaw-print {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+</style>
+
+
