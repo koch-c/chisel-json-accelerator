@@ -300,10 +300,23 @@ scala-cli run fpga/TestFpga.scala -- /dev/ttyUSB1
 ```
 
 Note, press the boards center button to reset the FPGA before running
-the smoke tests. Use your board’s UART port if it differs from `/dev/ttyUSB1`. The smoke
-test should report `PASS` for all four requests.
+the smoke tests. Use your board’s UART port if it differs from
+`/dev/ttyUSB1`. The smoke test should report `PASS` for all four
+requests.
 
 For manual testing, use **115200 baud, 8N1, no flow control**.
+
+### Scala Library
+
+<!-- TODO: Must add here once Søren has written and tested the scala library -->
+
+### Golden Model
+
+<!-- TODO: Must add here once William has added a Golden Model -->
+
+## FPGA Implementation and Performance
+
+<!-- TODO: Must add here once Lucas is done -->
 
 ## Agile Development
 
