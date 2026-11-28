@@ -40,8 +40,10 @@ targets.
 
 Our design is based on the architecture introduced in
 [*SPEAR-JSON*](https://ieeexplore.ieee.org/document/10296352) (Hahn et
-al., FPL 2023). We chose to follow the design of the paper for a number
-of reasons:
+al., FPL 2023). The design uses a subset of
+[`JSONPath`](https://www.rfc-editor.org/info/rfc9535/) to query JSON
+objects. We chose to follow the design of the paper for a number of
+reasons:
 
 - **It is a hardware generator**. This design is meant to support
   queries that run for a long period of time. Instead of accepting
@@ -224,7 +226,8 @@ Our hardware generator is parameterized using `JsonPathConfig`. This is
 where we tell JAW which fields to extract, how to represent them, and
 which records to keep. The configuration is compiled into the generated
 hardware. JAW supports paths made up of object keys: for example, we
-write `$.user.name` as `Seq("user", "name")`.
+write `$.user.name` as `Seq("user", "name")`. To also query for `$.id`
+we would do `Seq(Seq("user", "name"), Seq("id"))`.
 
 | Parameter                         | Explanation                                                                                                                                                                                                                                 |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
