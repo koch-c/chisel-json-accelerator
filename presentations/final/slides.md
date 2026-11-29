@@ -169,7 +169,7 @@ flowchart LR
         STR --> ASSEMBLER
     end
 
-    RX --> INPUT
+    RX --> BATCHER[Byte<br/>Batcher] --> INPUT
     SERIALIZER --> TX[UartTx]
 
     style CORE fill:#e2e8f0,stroke:#475569,stroke-width:2px,color:#0f172a
@@ -187,7 +187,7 @@ flowchart LR
     class BUFFER memoryNode
     class NUM_UNPACK,STR_UNPACK,NUM,STR parserNode
     class REORDER,ASSEMBLER,FILTER,SERIALIZER outputNode
-    class RX,TX uartNode
+    class RX,BATCHER,TX uartNode
 ```
 
 </ArchitectureWalkthrough>

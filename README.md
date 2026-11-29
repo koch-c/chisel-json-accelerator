@@ -118,7 +118,7 @@ flowchart LR
         end
 
         subgraph PARSE[parser]
-            UNPACK[Per-channel queue and ChunkToBytes]
+            UNPACK[Per-channel queues and ChunkToBytes]
             UNPACK --> NUM[NumberParser]
             UNPACK --> STR[StringParser]
         end
@@ -136,7 +136,7 @@ flowchart LR
         STR --> ASSEMBLER
     end
 
-    RX --> INPUT
+    RX --> BATCHER[ByteBatcher] -->|8-byte batches| INPUT
     SERIALIZER -->|Outcome byte and optional record| TX[UartTx]
 
     style CORE fill:#e2e8f0,stroke:#475569,stroke-width:2px,color:#0f172a
@@ -154,28 +154,30 @@ flowchart LR
     class BUFFER memoryNode
     class UNPACK,NUM,STR parserNode
     class REORDER,ASSEMBLER,FILTER,SERIALIZER outputNode
-    class RX,TX uartNode
+    class RX,BATCHER,TX uartNode
 ```
 
 #### `extract`
 
-- `InputFIFO` packs the incoming bytes into 8-byte words, adapting the
-  byte stream to the wider input of the `Lexer`. The same words are also
-  written to the `InputBuffer`, so we can retrieve the original values
-  later.
+- `InputFIFO` queues the 8-byte batches from the UART wrapper and pads
+  a partial batch with spaces, so the `Lexer` always receives full
+  8-byte words. The same words are also written to the `InputBuffer`, so
+  we can retrieve the original values later.
 - `Lexer` examines all eight bytes of a word in parallel and can accept
   one word per cycle when unstalled. It carries string and escape state
   across word boundaries, then emits structural characters and
   recognized keys as symbols with their byte positions. Each output
   batch contains up to eight symbols in input order.
 - `ChannelFifo` buffers symbols, accepting batches of up to eight from
-  the `Lexer` and delivering up to two symbols per cycle to the
-  `PushdownAutomaton`. This absorbs bursts of symbols and stalls the
+  the `Lexer` and delivering up to `pdaWidth` symbols per cycle (two by
+  default) to the `PushdownAutomaton`. This absorbs bursts of symbols and stalls the
   lexer if there isn't room for its next batch.
 - `PushdownAutomaton` uses a stack to keep track of the current path
   through the JSON and compares it with the query the FPGA has been
-  synthesized to match. When it finds a matching value, it sends the
-  value's location and length to the `AttributeLoader`. It also signals
+  synthesized to match. It processes up to `pdaWidth` symbols per cycle,
+  one after another. When it finds a matching value, it sends the
+  value's location and length to the `AttributeLoader`, holding up to
+  `pdaWidth` matches if several are found in the same cycle. It also signals
   the end of a record when it encounters the final `}` of the JSON.
 - `InputBuffer` stores the original JSON bytes while the symbols move
   through the pipeline. The `AttributeLoader` reads from this buffer to
@@ -190,8 +192,8 @@ flowchart LR
 #### `parser`
 
 - `ValueParserBank` groups the numeric and string parser channels. Each
-  channel has its own queue and `ChunkToBytes`, so the parsers can work
-  in parallel.
+  channel has its own `ChunkToBytes`, fed by a four-entry queue followed
+  by a two-entry queue, so the parsers can work in parallel.
 - `ChunkToBytes` takes the relevant bytes from each `ValueChunk` and
   sends them to the parser one byte at a time.
 - `NumberParser` reads a JSON number and produces its parsed components
@@ -216,7 +218,10 @@ flowchart LR
 #### UART wrapper
 
 - `UartRx` receives the JSON bytes from our computer over UART and
-  passes them to `Accelerator`.
+  passes them to `ByteBatcher`.
+- `ByteBatcher` packs the bytes into 8-byte batches for `Accelerator`.
+  When it sees the newline that ends a record, it sends the partial
+  batch right away.
 - `UartTx` sends the serialized response back to our computer over UART,
   completing the flow.
 
@@ -235,6 +240,10 @@ we would do `Seq(Seq("user", "name"), Seq("id"))`.
 | `maxDepth`                        | The maximum object-key path depth (default: 8).                                                                                                                                                                                             |
 | `filters`                         | Optional predicates on fields we extract. A record is kept only if all predicates pass. Integers support `==`, `<`, `<=`, `>`, and `>=`, while strings support exact equality. A missing or invalid field fails any predicate that uses it. |
 | `numericParsers`, `stringParsers` | How many parsers of each kind can work in parallel (default: one each). We only generate parsers for the kinds of fields we extract.                                                                                                        |
+
+Separately from `JsonPathConfig`, `Accelerator` and `AcceleratorTop`
+take `pdaWidth`, the number of symbols the `PushdownAutomaton` processes
+per cycle (default: 2).
 
 For example, suppose we want to extract `id` and `user.name`, and only
 keep records whose `id` is exactly `42`. We configure JAW like this:

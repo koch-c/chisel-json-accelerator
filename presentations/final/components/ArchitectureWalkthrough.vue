@@ -5,13 +5,13 @@ const props = defineProps<{ step: number }>()
 
 // Walk through the core data flow; the UART wrapper is shown only in the diagram.
 const stages = [
-  { id: 'INPUT', title: 'Input FIFO', bullets: ['Packs bytes into 8-byte words.', 'Feeds the lexer and input buffer.'] },
+  { id: 'INPUT', title: 'Input FIFO', bullets: ['Queues 8-byte batches from the UART wrapper.', 'Feeds the lexer and input buffer.'] },
   { id: 'LEXER', title: 'Parallel Lexer', bullets: ['Scans 8 bytes in parallel.', 'Emits symbols with byte offsets.'] },
-  { id: 'FIFO', title: 'Channel FIFO', bullets: ['Absorbs bursts of up to 8 symbols.', 'Feeds up to 2 symbols per cycle.'] },
+  { id: 'FIFO', title: 'Channel FIFO', bullets: ['Absorbs bursts of up to 8 symbols.', 'Feeds up to pdaWidth symbols per cycle (default 2).'] },
   { id: 'PDA', title: 'Pushdown Automaton', bullets: ['Tracks JSON paths on a stack.', 'Reports matching value ranges.'] },
   { id: 'BUFFER', title: 'Input Buffer', bullets: ['Stores the original JSON bytes.'] },
   { id: 'LOADER', title: 'Attribute Loader', bullets: ['Fetches matching value bytes.', 'Sends chunks and records their order.'] },
-  { id: ['NUM_UNPACK', 'STR_UNPACK'], title: 'FIFO + ChunkToBytes', bullets: ['Each lane buffers its own chunks.', 'Feeds one byte at a time.'] },
+  { id: ['NUM_UNPACK', 'STR_UNPACK'], title: 'FIFO + ChunkToBytes', bullets: ['Each lane buffers its chunks in two queues.', 'Feeds one byte at a time.'] },
   { id: ['NUM', 'STR'], title: 'Number + String Parsers', bullets: ['Parse by type.'] },
   { id: 'REORDER', title: 'Reorder Queue', bullets: ['Tracks field IDs and parser channels.', 'Marks record boundaries.'] },
   { id: 'ASSEMBLER', title: 'Record Assembler', bullets: ['Fills field slots in configured order.', 'Records each field’s status.'] },
