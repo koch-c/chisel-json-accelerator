@@ -318,10 +318,6 @@ receiver may drop bytes.
 
 <!-- TODO: Søren: Must add here once Søren has written and tested the scala library -->
 
-### Golden Model
-
-<!-- TODO: William: Must add here once William has added a Golden Model -->
-
 ## FPGA Implementation and Performance
 
 <!-- TODO: Lucas: Must add here once Lucas is done -->

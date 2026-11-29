@@ -204,11 +204,6 @@ flowchart LR
 
 ---
 
-# Golden Model
-<!-- TODO: William ADD -->
-
----
-
 <img class="block mx-auto mt-8 w-[640px]" src="/its-demo-time.jpg" alt="It’s demo time! A Cybertruck with cracked windows on stage.">
 
 ---
