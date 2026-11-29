@@ -8,8 +8,8 @@ import scala.util.{Failure, Success, Try, Using}
 
 object Main {
 
-  val ExitFound = 0
-  val ExitNotFound = 1
+  val ExitKept = 0
+  val ExitRejected = 1
   val ExitUsage = 2
   val ExitError = 3
 
@@ -19,7 +19,7 @@ object Main {
       System.err.println(
         "  port       COM4 style on Windows, /dev/ttyUSB1 style on Linux"
       )
-      System.err.println("  json-file  the document to send")
+      System.err.println("  json-file  one JSON object on a single line")
       sys.exit(ExitUsage)
     }
 
@@ -31,28 +31,27 @@ object Main {
     val result: Try[QueryResult] = for {
       json <- Try(Files.readString(Paths.get(jsonPath), StandardCharsets.UTF_8))
       reply <- Using(new SerialTransport(portName)) { transport =>
-        new AcceleratorClient(transport).query(json)
+        new AcceleratorClient(transport, FpgaProfile.config).query(json.trim)
       }
     } yield reply
 
     val exitCode = result match {
-      case Success(Found(value)) =>
-        println(value)
-        ExitFound
-      case Success(NotFound) =>
-        System.err.println("""key not found""")
-        ExitNotFound
+      case Success(Kept(values)) =>
+        for ((path, value) <- FpgaProfile.config.paths.zip(values)) {
+          println(s"${path.mkString(".")} = ${show(value)}")
+        }
+        ExitKept
+      case Success(Rejected) =>
+        System.err.println("the record did not pass the filters")
+        ExitRejected
       case Success(Timeout(received)) =>
         System.err.println(
-          s"timed out waiting for the board (received so far: ${printable(received)})"
-        )
-        System.err.println(
-          "the board only answers one document per reset; press the center button and try again"
+          s"timed out waiting for the board (received so far: ${hex(received)})"
         )
         ExitError
       case Success(UnexpectedReply(received)) =>
         System.err.println(
-          s"unexpected reply from the board: ${printable(received)}"
+          s"unexpected reply from the board: ${hex(received)}"
         )
         ExitError
       case Failure(error) =>
@@ -63,7 +62,17 @@ object Main {
     sys.exit(exitCode)
   }
 
-  /** Makes a reply readable on one line by showing newlines as `\n`. */
-  private def printable(text: String): String =
-    "\"" + text.replace("\n", "\\n") + "\""
+  /** Shows bytes as two-digit hex, like `01 05 2a`. */
+  private def hex(bytes: Seq[Byte]): String =
+    if (bytes.isEmpty) "(no bytes)"
+    else bytes.map(b => f"${b & 0xff}%02x").mkString(" ")
+
+  /** Shows one field the way it is printed to the user. */
+  private def show(value: FieldValue): String = value match {
+    case IntValue(number)  => number.toString
+    case StringValue(text) => "\"" + text + "\""
+    case Missing           => "(missing)"
+    case Invalid           => "(invalid)"
+    case TooLarge          => "(too large)"
+  }
 }

@@ -1,4 +1,3 @@
-import java.nio.charset.StandardCharsets
 import scala.collection.mutable
 
 /** A Transport for tests: it records what the client wrote and replays a
@@ -9,7 +8,7 @@ import scala.collection.mutable
   * starts. If that is longer than the read's timeout, or no chunks are left,
   * the read waits out its timeout and returns nothing, like a silent board.
   */
-class FakeTransport(chunks: Seq[String], delayMillis: Int = 0)
+class FakeTransport(chunks: Seq[Seq[Byte]], delayMillis: Int = 0)
     extends Transport {
   val written = mutable.ArrayBuffer[Byte]()
   var reads = 0
@@ -28,7 +27,7 @@ class FakeTransport(chunks: Seq[String], delayMillis: Int = 0)
       Array.emptyByteArray
     } else {
       Thread.sleep(delayMillis.toLong)
-      pending.dequeue().getBytes(StandardCharsets.UTF_8)
+      pending.dequeue().toArray
     }
   }
 

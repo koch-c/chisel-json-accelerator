@@ -1,5 +1,4 @@
 import scala.collection.mutable.ArrayBuffer
-import java.nio.charset.StandardCharsets
 
 /** The public API: send a JSON document, get back a QueryResult.
   *
@@ -9,27 +8,29 @@ import java.nio.charset.StandardCharsets
   * @param timeoutMillis
   *   how long to wait for a full reply.
   */
-class AcceleratorClient(transport: Transport, timeoutMillis: Int = 2000) {
+class AcceleratorClient(
+    transport: Transport,
+    config: JsonPathConfig,
+    timeoutMillis: Int = 2000
+) {
 
-  // Sends one document and waits for the board's reply. Encodes the document with `Protocol` and write it.
-
+  /** Sends one document and waits for the board's reply. */
   def query(json: String): QueryResult = {
-    val encodedJson = Protocol.encode(json)
+    transport.write(Protocol.encode(json))
 
-    transport.write(encodedJson)
+    val deadline = System.nanoTime() + timeoutMillis * 1000000L
+    val received = ArrayBuffer[Byte]()
 
-    val deadline = System.nanoTime() + timeoutMillis * 1_000_000L
-
-    val buf = ArrayBuffer[Byte]()
-
-    while (!Protocol.isComplete(buf.toArray) && System.nanoTime() < deadline) {
-      val remainingMillis = ((deadline - System.nanoTime()) / 1_000_000L).toInt
-      buf ++= transport.read(math.max(1, remainingMillis))
+    while (
+      !Protocol.isComplete(received.toArray, config) &&
+      System.nanoTime() < deadline
+    ) {
+      val remainingMillis = ((deadline - System.nanoTime()) / 1000000L).toInt
+      received ++= transport.read(math.max(1, remainingMillis))
     }
 
-    if (Protocol.isComplete(buf.toArray)) Protocol.decode(buf.toArray)
-    else Timeout(new String(buf.toArray, StandardCharsets.UTF_8))
-
+    if (Protocol.isComplete(received.toArray, config))
+      Protocol.decode(received.toArray, config)
+    else Timeout(received.toSeq)
   }
-
 }

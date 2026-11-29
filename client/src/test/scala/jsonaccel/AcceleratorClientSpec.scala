@@ -6,95 +6,95 @@ import org.scalatest.flatspec.AnyFlatSpec
   */
 class AcceleratorClientSpec extends AnyFlatSpec {
 
-  val json = """{ "temperature": 25, "humidity": 60 }"""
+  val config = JsonPathConfig(Seq(FieldSpec(Seq("id"))))
+  val json = """{"id":42}"""
+
+  val rejected: Seq[Byte] = Seq[Byte](0)
+  val kept: Seq[Byte] = Seq[Byte](1, 1, 42, 0, 0, 0)
 
   def clientFor(
       transport: Transport,
       timeoutMillis: Int = 200
   ): AcceleratorClient =
-    new AcceleratorClient(transport, timeoutMillis)
+    new AcceleratorClient(transport, config, timeoutMillis)
 
   /** Runs `body` and returns its result with the elapsed wall-clock time. */
   def timed[A](body: => A): (A, Long) = {
     val start = System.nanoTime()
     val result = body
-    (result, (System.nanoTime() - start) / 1_000_000)
+    (result, (System.nanoTime() - start) / 1000000)
   }
 
-  "AcceleratorClient" should "write the padded document exactly once" in {
-    val transport = new FakeTransport(Seq("25\nFOUND\n"))
+  "AcceleratorClient" should "write the encoded document exactly once" in {
+    val transport = new FakeTransport(Seq(kept))
     clientFor(transport).query(json)
     assert(transport.written.toSeq == Protocol.encode(json).toSeq)
   }
 
-  it should "return the value from a reply that arrives in one piece" in {
-    val transport = new FakeTransport(Seq("25\nFOUND\n"))
-    assert(clientFor(transport).query(json) == Found("25"))
+  it should "return the record from a reply that arrives in one piece" in {
+    val transport = new FakeTransport(Seq(kept))
+    assert(clientFor(transport).query(json) == Kept(Seq(IntValue(42))))
   }
 
   it should "collect a reply that arrives in several chunks" in {
-    val transport = new FakeTransport(Seq("2", "5\nFO", "UND\n"))
-    assert(clientFor(transport).query(json) == Found("25"))
+    val transport =
+      new FakeTransport(Seq(kept.take(1), kept.slice(1, 4), kept.drop(4)))
+    assert(clientFor(transport).query(json) == Kept(Seq(IntValue(42))))
   }
 
-  it should "report a missing key" in {
-    val transport = new FakeTransport(Seq("NOT_", "FOUND\n"))
-    assert(clientFor(transport).query(json) == NotFound)
+  it should "report a rejected record" in {
+    val transport = new FakeTransport(Seq(rejected))
+    assert(clientFor(transport).query(json) == Rejected)
   }
 
   it should "stop reading as soon as the reply is complete" in {
-    val transport = new FakeTransport(Seq("25\nFOUND\n", "leftover"))
-    assert(clientFor(transport).query(json) == Found("25"))
+    val transport = new FakeTransport(Seq(kept, Seq[Byte](9, 9)))
+    assert(clientFor(transport).query(json) == Kept(Seq(IntValue(42))))
     assert(transport.unreadChunks == 1)
   }
 
-  it should "pass a complete but unrecognised reply on as UnexpectedReply" in {
-    val transport = new FakeTransport(Seq("xNOT_FOUND\n"))
-    assert(clientFor(transport).query(json) == UnexpectedReply("xNOT_FOUND\n"))
+  it should "pass an unknown outcome byte on without waiting" in {
+    val transport = new FakeTransport(Seq(Seq[Byte](7)))
+    val (result, elapsed) =
+      timed(clientFor(transport, timeoutMillis = 1000).query(json))
+    assert(result == UnexpectedReply(Seq[Byte](7)))
+    assert(elapsed < 500, s"waited $elapsed ms on a reply that was complete")
   }
 
   it should "time out with nothing received when the board never answers" in {
     val transport = new FakeTransport(Seq.empty)
     val (result, elapsed) =
       timed(clientFor(transport, timeoutMillis = 100).query(json))
-    assert(result == Timeout(""))
+    assert(result == Timeout(Seq.empty))
     assert(elapsed >= 100, s"gave up after only $elapsed ms")
     assert(elapsed < 1000, s"took $elapsed ms for a 100 ms timeout")
   }
 
   it should "keep what arrived before timing out" in {
-    val transport = new FakeTransport(Seq("25\nFO"))
-    assert(
-      clientFor(transport, timeoutMillis = 100).query(json) == Timeout("25\nFO")
-    )
-  }
-
-  it should "time out on a reply that never completes" in {
-    val transport = new FakeTransport(Seq("hello"))
-    assert(
-      clientFor(transport, timeoutMillis = 100).query(json) == Timeout("hello")
-    )
+    val transport = new FakeTransport(Seq(kept.take(3)))
+    val result = clientFor(transport, timeoutMillis = 100).query(json)
+    assert(result == Timeout(kept.take(3)))
   }
 
   it should "apply the timeout to the whole reply, not to each read" in {
-    // 200 chunks, 20 ms apart: each read finishes well within the timeout, but
-    // the whole reply would take 4 seconds. The client must give up after
-    // about 100 ms anyway.
-    val transport = new FakeTransport(Seq.fill(200)("x"), delayMillis = 20)
-    val (result, elapsed) =
-      timed(clientFor(transport, timeoutMillis = 100).query(json))
+    // A kept reply that trickles in one byte every 20 ms, with a record far
+    // longer than the timeout allows: each read finishes well within the
+    // timeout, but the client must still give up after about 100 ms.
+    val slow = JsonPathConfig(
+      Seq(FieldSpec(Seq("s"), ValueType.String, stringBytes = 200))
+    )
+    val chunks = Seq[Byte](1) +: Seq.fill(200)(Seq[Byte](0))
+    val transport = new FakeTransport(chunks, delayMillis = 20)
+    val client = new AcceleratorClient(transport, slow, timeoutMillis = 100)
+    val (result, elapsed) = timed(client.query(json))
     assert(result.isInstanceOf[Timeout], s"expected a Timeout, got $result")
     assert(elapsed < 1500, s"took $elapsed ms for a 100 ms timeout")
   }
 
-  it should "time out on a second query, since the board needs a reset first" in {
-    // The board stays silent after its first reply until it is reset. This
-    // test expects the client to send the second document anyway and report
-    // the silence as a timeout. If you decide the client should fail fast
-    // instead, change this test to match.
-    val transport = new FakeTransport(Seq("25\nFOUND\n"))
-    val client = clientFor(transport, timeoutMillis = 100)
-    assert(client.query(json) == Found("25"))
-    assert(client.query(json) == Timeout(""))
+  it should "answer one query after another without a reset" in {
+    val transport = new FakeTransport(Seq(kept, rejected))
+    val client = clientFor(transport)
+    assert(client.query(json) == Kept(Seq(IntValue(42))))
+    assert(client.query(json) == Rejected)
   }
 }
