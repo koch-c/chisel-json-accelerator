@@ -194,8 +194,158 @@ flowchart LR
 
 ---
 
+# Design Space Exploration
+
+How much parallelism improves the complete accelerator?
+
+| Parameter | What it changes | Values explored |
+| --- | --- | --- |
+| `pdaWidth` | JSON symbols processed per PDA batch | 1, 2, 4 |
+| `numericParsers` | Number of parallel number parsers | 1, 2, 4 |
+| `stringParsers` | Number of parallel string parsers | 1, 2, 4 |
+
+- Explore all **3 &times; 3 &times; 3 = 27 configurations**.
+- Keep the query, filters, buffer sizes, and other hardware settings fixed.
+- Evaluate **throughput, clock frequency, and FPGA resources** together.
+- `w2-n2-s1` means PDA width 2, two number parsers, one string parser.
+
+<!--
+Design space: DSE.md and src/main/scala/Dse.scala (DseConfig.ids).
+The full sweep is build/dse/20261129-211031-generator-27/.
+-->
+
+---
+
+# Evaluation Setup
+
+- Simulate `Accelerator` directly to measure the core without UART transfer time.
+- **Fixture workloads:** nested mixed fields, sparse padding, long strings,
+  and a rejected record.
+- **Stress workloads:** dense numbers and dense strings with repeated selected keys.
+- Report fixture and stress results separately; include the record reset cycle.
+
+<div class="mt-6 rounded-lg border border-slate-200 bg-slate-50 px-5 py-4">
+
+**Group throughput** = total input bytes / total record service cycles
+
+**Projected MB/s** = bytes/cycle &times; passing implemented clock in MHz
+
+</div>
+
+- Measure synthesis area for all **27**; route **five selected candidates**
+  for the Nexys 4 DDR's Artix-7.
+
+<!--
+Source: DSE.md, describing the 27-configuration experiment.
+Baseline: w2-n1-s1. Simulation uses always-ready output and checks exact bytes.
+MB/s uses decimal megabytes. Report passing implementation targets separately
+from static timing checks on an existing placement.
+-->
+
+---
+
 # FPGA Resource Usage
-<!-- TODO: Lucas Add -->
+
+All 27 configurations synthesized for the Artix-7 at 100 MHz
+
+| Change | Extra LUTs |
+| --- | ---: |
+| One more string parser | 750 to 1,110 |
+| One more number parser | about 400 |
+| PDA width 1 &rarr; 2 | about 270 |
+| PDA width 2 &rarr; 4 | about 650 |
+
+- Smallest: `w1-n1-s1` at **3,389 LUTs (5.3%)**. Largest: `w4-n4-s4` at
+  **8,064 LUTs (12.7%)**. Our default `w2-n1-s1` uses 3,660 (5.8%).
+- Every configuration uses **1 block RAM** and **no DSPs**.
+- Area is never the limit on this FPGA; the question is what the extra LUTs buy.
+
+<!--
+Source: synthesis_results.csv (mapped synthesis, 100 MHz constraint).
+Counts are for AcceleratorTop, including the UART wrapper. Of 63,400 LUTs.
+String parser cost: 883 (w1-n1), 1,110 (w2-n1), 753 (w4-n1) for 1 to 2.
+Number parser: 395 to 412 for 1 to 2. Width: w1->w2 271, w2->w4 658 (n1-s1).
+-->
+
+---
+
+# Where the Cycles Go
+
+Cycles to process each record set, compared with our default `w2-n1-s1`
+
+| Configuration | Fixture cycles | Stress cycles |
+| --- | ---: | ---: |
+| `w2-n1-s1` (default) | 671 | 1,174 |
+| PDA width 1 (`w1-n1-s1`) | 697 (+3.9%) | 1,175 |
+| PDA width 4 (`w4-n1-s1`) | 670 | 1,174 |
+| Two number parsers (`w2-n2-s1`) | 671 | **1,039 (-11.5%)** |
+| Two string parsers (`w2-n1-s2`) | 667 (-0.6%) | 1,134 (-3.4%) |
+| Two of each (`w2-n2-s2`) | 667 (-0.6%) | **1,003 (-14.6%)** |
+
+- Fixture records barely change: all 27 configurations land within **666 to 697 cycles**.
+- Extra parsers only pay off when a record has work for them; **four of either adds nothing** over two.
+- PDA width 4 saves one cycle but misses **100 MHz already after synthesis** (slack -4.35 ns).
+
+<!--
+Source: simulation_summary.csv and synthesis_results.csv (synth_wns_ns_at_100).
+The query extracts one number and three string fields, so extra number parsers
+cannot help the fixture records. All width-4 variants have -4.348 ns synthesis slack.
+-->
+
+---
+
+# Throughput and Clock Frequency
+
+Five candidates placed and routed; fewer cycles only help if the clock holds
+
+| Configuration | LUTs | Clock | Fixture MB/s | Stress MB/s |
+| --- | ---: | ---: | ---: | ---: |
+| `w2-n1-s1` (default) | 3,617 | **107 MHz** | **234.7** | 130.5 |
+| `w2-n1-s2` | 4,734 | 102 MHz | 225.1 | 128.8 |
+| `w2-n2-s2` | 5,170 | 102 MHz | 225.1 | **145.6** |
+| `w1-n1-s1` | 3,345 | 104 MHz | 219.6 | 126.7 |
+| `w4-n1-s2` | 5,032 | 76 MHz | 168.0 | 96.0 |
+
+- A second string parser costs **5 MHz** to save **0.6%** of the fixture cycles.
+- PDA width 4 only passes timing at **76 MHz**: 28% less throughput than the default.
+
+<div class="mt-4 text-sm text-slate-600">
+MB/s = bytes/cycle &times; highest passing clock (best of up to three targets). Core only; the UART moves 0.0115 MB/s.
+</div>
+
+<!--
+Source: routed_results.csv and implementation_attempts.csv.
+LUTs are post-route for AcceleratorTop. Static timing estimates on the same
+layouts: w2-n1-s1 108, w1-n1-s1 106, w2-n1-s2 103, w2-n2-s2 102, w4-n1-s2 76 MHz.
+w4-n1-s2 failed at 100 and 77 MHz and passed at 76 MHz with 0.001 ns slack.
+-->
+
+---
+
+# Design Trade-offs
+
+- **Our default `w2-n1-s1` is the best for ordinary records:** highest clock
+  and highest fixture throughput, at the second smallest area.
+- **`w2-n2-s2` wins only on number-heavy records:** **+11.6%** stress MB/s,
+  but **-4.1%** on the fixture records and **+43%** LUTs.
+- **Why extra parsers cost clock:** the critical path runs from the parser bank
+  to the output assembler, and each parser adds wiring (8.6 ns &rarr; 9.5 ns).
+- **Why width 4 fails:** the PDA state is a loop through 16 logic levels per
+  cycle, so it cannot simply be pipelined.
+
+<div class="mt-6 rounded-lg border border-blue-200 bg-blue-50 px-5 py-4">
+Parallelism only pays off when there is work for it. A register stage between
+the parsers and the assembler could change which configuration wins.
+</div>
+
+<!--
+Sources: routed_results.csv, pareto.csv and route_*/timing_paths.rpt.
+Pareto front (LUTs, FFs, BRAM, latency, clock, fixture MB/s): only w1-n1-s1 and
+w2-n1-s1. Critical paths: w2-n1-s1 parserBank/unpackStage -> assembler/slots
+8.58 ns, 9 levels, 74% routing; w2-n2-s2 9.53 ns, 81% routing; w4-n1-s2
+pda/state_stack_2 -> pda/state_stack_2, 16 levels, 12.9 ns at 100 MHz.
+The pipelining idea is untested.
+-->
 
 ---
 

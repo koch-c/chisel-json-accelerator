@@ -8,7 +8,8 @@ import chisel3.util._
 class AcceleratorTop(
     config: JsonPathConfig = JsonPathConfig(Seq(FieldSpec(Seq("id")))),
     clockHz: Int = 100000000,
-    baudRate: Int = 115200
+    baudRate: Int = 115200,
+    pdaWidth: Int = 2
 ) extends Module {
   val io = IO(new Bundle {
     val uartRx = Input(Bool())
@@ -17,7 +18,7 @@ class AcceleratorTop(
 
   val receiver = Module(new UartRx(clockHz, baudRate))
   val batcher = Module(new ByteBatcher)
-  val core = Module(new Accelerator(config))
+  val core = Module(new Accelerator(config, pdaWidth))
   val transmitter = Module(new UartTx(clockHz, baudRate))
 
   receiver.io.rx := io.uartRx
