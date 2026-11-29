@@ -1,5 +1,3 @@
-package jsonaccel
-
 import com.fazecast.jSerialComm.SerialPort
 import java.io.IOException
 

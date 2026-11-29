@@ -1,5 +1,3 @@
-package jsonaccel
-
 /** Moves raw bytes to and from the board. This is the only part of the client
   * that knows a serial port exists.
   *

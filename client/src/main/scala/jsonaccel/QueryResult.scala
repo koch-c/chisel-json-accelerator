@@ -1,5 +1,3 @@
-package jsonaccel
-
 // Objects used for saving output from the board
 sealed trait QueryResult
 

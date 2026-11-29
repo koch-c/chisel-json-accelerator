@@ -1,5 +1,3 @@
-package jsonaccel
-
 import java.nio.charset.StandardCharsets
 import scala.collection.mutable
 

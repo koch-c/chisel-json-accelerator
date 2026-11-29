@@ -1,12 +1,10 @@
-package jsonaccel
-
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Paths}
 import scala.util.{Failure, Success, Try, Using}
 
 // Command-line entry point: sends one JSON file to the board and prints the reply.
 
-//Run with `sbt "client/runMain jsonaccel.Main <port> <json-file>"`.
+//Run with `sbt "client/runMain Main <port> <json-file>"`.
 
 object Main {
 

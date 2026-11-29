@@ -1,5 +1,3 @@
-package jsonaccel
-
 import java.nio.charset.StandardCharsets
 
 // encoding and decoding for the accelerator's UART protocol.

@@ -1,5 +1,3 @@
-package jsonaccel
-
 import org.scalatest.flatspec.AnyFlatSpec
 
 /** Drives AcceleratorClient through FakeTransport, so these tests check the
