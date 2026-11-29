@@ -34,35 +34,31 @@ layout: cover
 
 # What We Build
 
-- A hardware generator that creates a JSON Parser
-- Uses a subset of [`JSONPath`](https://www.rfc-editor.org/info/rfc9535/) for querying
-- Every query generates new hardware! 
-    - A new query requires regenerating hardware
-- JSON bytes in, typed binary records out
-- One stage in a hardware pipeline
-- Parse single-line JSON at line rate
+- A hardware generator that creates a JSON Parser.
+- Uses a subset of [`JSONPath`](https://www.rfc-editor.org/info/rfc9535/) for querying.
+- Every query generates new hardware.
+    - A new query requires regenerating hardware.
+- JSON bytes in, typed binary records out.
+- One stage in a hardware pipeline.
+- Parse single-line JSON at line rate.
 
-<div class="grid grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-3 mt-7">
-  <div class="h-44 rounded-lg border border-slate-200 bg-slate-50 p-4">
-    <div class="font-semibold mb-3">JSON input</div>
-    <pre class="!m-0 text-sm leading-relaxed">{
-  "user": {<span class="text-emerald-700 font-semibold">"name": "Ada"</span>},
-  <span class="text-blue-700 font-semibold">"id": 42</span>,
-  "sensor": {"status": "ready"}
-}</pre>
+<div class="grid grid-cols-[1fr_auto_1fr] gap-x-3 mt-4">
+  <div class="col-span-3 row-start-1 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2">
+    <div class="font-semibold mb-1">Single-line JSON input</div>
+    <pre class="!m-0 text-sm leading-snug">{"user":{<span class="text-emerald-700 font-semibold">"name":"john"</span>},<span class="text-blue-700 font-semibold">"id":31414926</span>,"sensor":{"status":"ready"}}<span class="ml-2 inline-block select-none rounded bg-amber-100 px-1.5 font-semibold text-amber-900" title="Line feed (0x0A)">↵ LF</span></pre>
   </div>
-  <span aria-hidden="true" class="text-2xl text-slate-400">→</span>
-  <div class="h-44 rounded-lg border border-slate-200 bg-slate-50 p-4">
-    <div class="font-semibold mb-3">JAW extracts</div>
+  <span aria-hidden="true" class="col-start-1 row-start-2 justify-self-center text-2xl leading-none text-slate-400">↓</span>
+  <div class="col-start-1 row-start-3 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2">
+    <div class="font-semibold mb-1">JAW extracts</div>
     <pre class="!m-0 text-sm leading-relaxed"><span class="text-blue-700 font-semibold">$.id</span>        → Int64
 <span class="text-emerald-700 font-semibold">$.user.name</span> → String</pre>
   </div>
-  <span aria-hidden="true" class="text-2xl text-slate-400">→</span>
-  <div class="h-44 rounded-lg border border-slate-200 bg-slate-50 p-4">
-    <div class="font-semibold mb-3">Binary record</div>
+  <span aria-hidden="true" class="col-start-2 row-start-3 self-center text-2xl text-slate-400">→</span>
+  <div class="col-start-3 row-start-3 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2">
+    <div class="font-semibold mb-1">Binary record</div>
     <pre class="!m-0 text-sm leading-relaxed">01 05
-<span class="text-blue-700 font-semibold">2a 00 00 00 00 00 00 00</span>
-<span class="text-emerald-700 font-semibold">03 00 41 64 61 …</span></pre>
+<span class="text-blue-700 font-semibold">8e 5a df 01 00 00 00 00</span>
+<span class="text-emerald-700 font-semibold">04 00 6a 6f 68 6e …</span></pre>
   </div>
 </div>
 
@@ -70,12 +66,12 @@ layout: cover
 
 # Design
 
-- Based on [**SPEAR-JSON**](https://doi.org/10.1109/FPL60245.2023.00034)
+- Based on [**SPEAR-JSON**](https://doi.org/10.1109/FPL60245.2023.00034).
 - Streaming Parser. Not a DOM-style parsing which requires more complex
-  recursion. 
-- Utilize the SPARSE nature of JSON. 
+  recursion.
+- Utilize the SPARSE nature of JSON.
 - Uses a `Lexer` and a `Pushdown Automata` with different levels of
-  parallelism. 
+  parallelism.
 
 <figure class="m-0 mt-8">
   <img class="block w-full" src="/spear-json-figure-1.png" alt="SPEAR-JSON parser flow: a sparse symbol stream drives matches for the top-level id and nested user.name">
@@ -86,6 +82,8 @@ layout: cover
 </figure>
 
 ---
+clicks: 12
+---
 
 # System Architecture
 
@@ -95,7 +93,7 @@ layout: cover
 - `parser` converts raw values to integers or strings.
 - `output` assembles, filters, and serializes binary records.
 
-<div class="mt-6">
+<ArchitectureWalkthrough class="mt-6" :step="$clicks">
 
 ```mermaid
 ---
@@ -166,7 +164,7 @@ flowchart LR
     class RX,TX uartNode
 ```
 
-</div>
+</ArchitectureWalkthrough>
 </div>
 
 ---
@@ -189,7 +187,7 @@ val config = JsonPathConfig(
 )
 ```
 
-- **Example**
+- **Example.**
 ```text
 {"user":{"name":"Ada"},"id":42}  -> id = 42, name = Ada
 {"user":{"name":"Ada"},"id":43}  -> rejected
@@ -219,7 +217,7 @@ val config = JsonPathConfig(
 # Agile Development
 
 - **Git pre-commit hook:** uses sbt’s `scalafmtOnly` to format staged files.
-- GitHub Actions
+- GitHub Actions.
 
 ```yaml
 # Snippet
@@ -244,6 +242,15 @@ val config = JsonPathConfig(
 - **MVP 2:** Stream JSON over UART and extract nested fields.
 - Then we build the `extract` stage and returned raw JSON input.
 - And finally we build the `parser` and `output` stage and finished `JAW`.
+- Kept track of stable versions using `git tags`.
+
+```text
+Commit Hash    Tag                Date
+6b27b89        MVP1               2026-10-19
+7a935d6        MVP2               2026-10-29
+4b74fb2        Simple-JSONPath    2026-11-08
+e94a72f        JAW                2026-11-20
+```
 
 ---
 layout: center
