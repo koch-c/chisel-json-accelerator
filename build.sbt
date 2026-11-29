@@ -23,4 +23,4 @@ lazy val client = project
   )
 
 
-Test / unmanagedSources += baseDirectory.value / "fpga" / "FpgaTestCases.scala"
+Test / unmanagedSources += (LocalRootProject / baseDirectory).value / "fpga" / "FpgaTestCases.scala"
