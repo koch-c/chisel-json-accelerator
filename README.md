@@ -312,19 +312,19 @@ JSON object followed by LF, with at most 4,096 bytes including the LF.
 Wait for the complete binary reply before sending the next object or the
 receiver may drop bytes.
 
-<!-- TODO: Change the byt limit if it becomes configurable -->
+<!-- TODO: Change the but only if it becomes configurable -->
 
 ### Scala Library
 
-<!-- TODO: Must add here once Søren has written and tested the scala library -->
+<!-- TODO: Søren: Must add here once Søren has written and tested the scala library -->
 
 ### Golden Model
 
-<!-- TODO: Must add here once William has added a Golden Model -->
+<!-- TODO: William: Must add here once William has added a Golden Model -->
 
 ## FPGA Implementation and Performance
 
-<!-- TODO: Must add here once Lucas is done -->
+<!-- TODO: Lucas: Must add here once Lucas is done -->
 
 ## Agile Development
 

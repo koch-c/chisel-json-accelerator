@@ -194,18 +194,18 @@ flowchart LR
 
 ---
 
-# FPGA Resource Usage and Timing
-<!-- TODO: ADD -->
-
----
-
-# Core Latency and Throughput vs. UART Speed
-<!-- TODO: ADD -->
+# FPGA Resource Usage
+<!-- TODO: Lucas Add -->
 
 ---
 
 # Scala Library
-<!-- TODO: Add if Søren finishes it -->
+<!-- TODO: Søren ADD -->
+
+---
+
+# Golden Model
+<!-- TODO: William ADD -->
 
 ---
 
