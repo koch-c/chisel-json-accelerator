@@ -7,6 +7,8 @@ import scala.collection.mutable.ArrayBuffer
   *   tests.
   * @param timeoutMillis
   *   how long to wait for a full reply.
+  * @param config
+  *   The JsonPathConfig so the client matches the hardware.
   */
 class AcceleratorClient(
     transport: Transport,

@@ -88,6 +88,7 @@ layout: cover
 - We use `JsonPathConfig` to parameterize the generator.
 - `fields` sets paths, types, and output order.
 - `filters` keeps only records with `id == 42` in this example.
+- `JsonPathConfig` is also used in our Golden Model for consistency.
 
 ```scala
 val config = JsonPathConfig(

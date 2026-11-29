@@ -3,7 +3,7 @@ import chiseltest._
 import org.scalatest.flatspec.AnyFlatSpec
 
 class AcceleratorSpec extends AnyFlatSpec with ChiselScalatestTester {
-  private class Driver(c: Accelerator, stall: Boolean) {
+  private class Driver(c: Accelerator, config: JsonPathConfig, stall: Boolean) {
     val output = scala.collection.mutable.ArrayBuffer.empty[Int]
     var completions = 0
     var allowOutput = true
@@ -60,16 +60,17 @@ class AcceleratorSpec extends AnyFlatSpec with ChiselScalatestTester {
       assert(condition, "Timed out waiting for extraction")
     }
 
-    def expect(text: String): Unit =
-      expectBytes(text.getBytes("UTF-8").map(_ & 0xff).toSeq)
-
     def expectBytes(bytes: Seq[Int]): Unit = {
-      assert(output.toSeq == bytes, s"Unexpected raw output: ${output.toSeq}")
+      assert(output.toSeq == bytes, s"Expected $bytes, got ${output.toSeq}")
       output.clear()
     }
 
-    def record(json: String, expected: String): Unit =
-      recordBytes(json, expected.getBytes("UTF-8").map(_ & 0xff).toSeq)
+    def record(json: String): Unit = {
+      val line = json + "\n"
+      withClue(s"Input: $json: ") {
+        recordBytes(line, AcceleratorGoldenModel.expectedBytes(config, line))
+      }
+    }
 
     def recordBytes(json: String, expected: Seq[Int]): Unit = {
       val previous = completions
@@ -89,31 +90,29 @@ class AcceleratorSpec extends AnyFlatSpec with ChiselScalatestTester {
       c.io.in.bits.count.poke(0.U)
       for (lane <- 0 until 8) c.io.in.bits.bytes(lane).poke(0.U)
       c.io.out.ready.poke(true.B)
-      body(new Driver(c, stall))
+      body(new Driver(c, config, stall))
     }
   }
 
   "Accelerator" should "assemble mixed fields in config order under stalls" in {
-    val cfg = JsonPathConfig(
+    val config = JsonPathConfig(
       Seq(
-        FieldSpec(Seq("n")),
-        FieldSpec(Seq("s"), ValueType.String, 2),
+        FieldSpec(Seq("obj", "n")),
+        FieldSpec(Seq("obj", "s"), ValueType.String, 4),
         FieldSpec(Seq("w"), ValueType.Int64)
       ),
       numericParsers = 2
     )
-    run(cfg, stall = true) { d =>
-      d.recordBytes(
-        """{"w":-1,"s":"abc","n":0}""" + "\n",
-        Seq(1, 29) ++ Seq.fill(8)(0) ++ Seq.fill(8)(255)
-      )
-      d.recordBytes(
-        """{"s":"xy","s":"a","n":2147483648}""" + "\n",
-        Seq(1, 7, 0, 0, 0, 0, 1, 0, 97, 0) ++ Seq.fill(8)(0)
-      )
-      d.recordBytes("""{"s":1}""" + "\n", Seq(1, 8) ++ Seq.fill(16)(0))
+    run(config, stall = true) { d =>
+      d.record("""{"w":-1,"obj":{"s":"éé","n":-2147483648}}""")
+      d.record("""{"obj":{"n":2147483647,"s":"ééa"},"w":3}""")
+      d.record("""{"obj":{"s":"xy","s":"a","n":2147483648}}""")
+      d.record("""{"obj":{"n":-2147483649,"s":""}}""")
+      d.record("""{"obj":{"n":7,"s":"é\n"},"obj":{"n":1e0}}""")
+      d.record("""{"n":42,"s":"unrelated","obj":{"s":1}}""")
     }
   }
+
   it should "hold completion until LF and output acceptance" in {
     run(JsonPathConfig(Seq(FieldSpec(Seq("v"))))) { d =>
       d.allowOutput = false
@@ -135,18 +134,17 @@ class AcceleratorSpec extends AnyFlatSpec with ChiselScalatestTester {
       Seq(FieldSpec(n), FieldSpec(s, ValueType.String, 4)),
       filters = Seq(
         FilterSpec(n, CompareOp.Lt, IntLit(0)),
-        FilterSpec(s, CompareOp.Eq, StrLit("Ada"))
+        FilterSpec(s, CompareOp.Eq, StrLit("é\t"))
       )
     )
     run(config, stall = true) { d =>
-      val kept = Seq(1, 5, 255, 255, 255, 255, 3, 0, 65, 100, 97, 0)
-      d.recordBytes("{\"s\":\"Ada\",\"n\":-1}\n", kept)
-      d.recordBytes("{\"s\":\"Ada!\",\"n\":-1}\n", Seq(0))
-      d.recordBytes("{\"s\":\"Ada\",\"n\":1}\n", Seq(0))
-      d.recordBytes("{\"s\":\"Ada\"}\n", Seq(0))
-      d.recordBytes("{\"s\":\"Ada\",\"n\":2147483648}\n", Seq(0))
-      d.recordBytes("{\"s\":\"Ada\",\"n\":null}\n", Seq(0))
-      d.recordBytes("{\"s\":\"Ada\",\"n\":-1}\n", kept)
+      d.record("""{"s":"é\t","n":-1}""")
+      d.record("""{"s":"é\tx","n":-1}""")
+      d.record("""{"s":"é\t","n":1}""")
+      d.record("""{"s":"é\t"}""")
+      d.record("""{"s":"é\t","n":2147483648}""")
+      d.record("""{"s":"é\t","n":-1,"n":null}""")
+      d.record("""{"s":"é\t","n":-2147483648}""")
     }
   }
 
@@ -157,17 +155,21 @@ class AcceleratorSpec extends AnyFlatSpec with ChiselScalatestTester {
       filters = Seq(FilterSpec(path, CompareOp.Gt, IntLit(0)))
     )
     run(config) { d =>
-      d.recordBytes("{\"v\":1}\n", Seq(1, 1, 1, 0, 0, 0))
-      d.recordBytes("{\"v\":0}\n", Seq(0))
-      d.recordBytes("{\"v\":2}\n", Seq(1, 1, 2, 0, 0, 0))
+      d.record("""{"v":1}""")
+      d.record("""{"v":0}""")
+      d.record("""{"v":2}""")
     }
   }
 
-  it should "send invalid or missing Int64 slots when there are no filters" in {
+  it should "emit Int64 slots for boundary, invalid, and missing values" in {
     val config = JsonPathConfig(Seq(FieldSpec(Seq("v"), ValueType.Int64)))
     run(config) { d =>
-      d.recordBytes("{\"v\":-12.5}\n", Seq(1, 2) ++ Seq.fill(8)(0))
-      d.recordBytes("{}\n", Seq(1, 0) ++ Seq.fill(8)(0))
+      d.record("""{"v":-9223372036854775808}""")
+      d.record("""{"v":9223372036854775807}""")
+      d.record("""{"v":-9223372036854775809}""")
+      d.record("""{"v":9223372036854775808}""")
+      d.record("""{"v":-12.5}""")
+      d.record("{}")
     }
   }
 
