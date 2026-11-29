@@ -3,8 +3,7 @@ import chisel3.util._
 
 /** Emits an outcome byte and, if kept, a fixed-size record per JSON line. */
 class Accelerator(
-    config: JsonPathConfig =
-      JsonPathConfig(Seq(FieldSpec(Seq("id")))),
+    config: JsonPathConfig = JsonPathConfig(Seq(FieldSpec(Seq("id")))),
     pdaWidth: Int = 2
 ) extends Module {
 
@@ -50,9 +49,11 @@ class Accelerator(
   inputFIFO.io.in.valid := io.in.valid && !inputClosed && !clearRecord
   io.in.ready := inputFIFO.io.in.ready && !inputClosed && !clearRecord
 
-  val batchHasLF = (0 until 8).map { i =>
-    (io.in.bits.count > i.U) && (io.in.bits.bytes(i) === 10.U)
-  }.reduce(_ || _)
+  val batchHasLF = (0 until 8)
+    .map { i =>
+      (io.in.bits.count > i.U) && (io.in.bits.bytes(i) === 10.U)
+    }
+    .reduce(_ || _)
 
   when(inputFIFO.io.in.fire && batchHasLF) {
     inputClosed := true.B

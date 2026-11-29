@@ -23,7 +23,6 @@ class InputFIFO(depthWords: Int = 8) extends Module {
   io.in.ready := words.io.enq.ready && countValid
   words.io.enq.valid := io.in.valid && countValid
 
-
   for (i <- 0 until 8) {
     words.io.enq.bits(i) := Mux(
       i.U < io.in.bits.count,
