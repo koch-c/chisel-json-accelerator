@@ -27,3 +27,11 @@ dfx_runtime.txt
 # Agent Settings
 /Agents
 CLAUDE.md
+
+# Design space exploration (local only)
+/DSE.md
+/fpga/dse.py
+/fpga/dse.tcl
+/fpga/__pycache__/
+/src/main/scala/Dse.scala
+/src/test/scala/DseBenchmark.scala

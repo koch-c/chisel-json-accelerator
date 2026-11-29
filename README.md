@@ -30,7 +30,7 @@ far surpasses any other kind of MIME type in HTTP responses.
 Google have also investigated what operations large datacenters spend a
 lot of resources. In the paper
 [*Profiling a Warehouse-Scale Computer*](https://ieeexplore.ieee.org/document/7478434/)
-(Kanev et al., IEEE Micro 2016) found that **22–27% of CPU cycles** in
+(Kanev et al., IEEE Micro 2016) found that **22-27% of CPU cycles** in
 Google's fleet were spent on infrastructure operations, including
 protocol-buffer management. The authors of the paper identify
 serialization and deserialization as promising hardware-acceleration
@@ -118,7 +118,7 @@ flowchart LR
         end
 
         subgraph PARSE[parser]
-            UNPACK[Per-channel queue and ChunkToBytes]
+            UNPACK[Per-channel queues and ChunkToBytes]
             UNPACK --> NUM[NumberParser]
             UNPACK --> STR[StringParser]
         end
@@ -136,7 +136,7 @@ flowchart LR
         STR --> ASSEMBLER
     end
 
-    RX --> INPUT
+    RX --> BATCHER[ByteBatcher] -->|8-byte batches| INPUT
     SERIALIZER -->|Outcome byte and optional record| TX[UartTx]
 
     style CORE fill:#e2e8f0,stroke:#475569,stroke-width:2px,color:#0f172a
@@ -154,28 +154,30 @@ flowchart LR
     class BUFFER memoryNode
     class UNPACK,NUM,STR parserNode
     class REORDER,ASSEMBLER,FILTER,SERIALIZER outputNode
-    class RX,TX uartNode
+    class RX,BATCHER,TX uartNode
 ```
 
 #### `extract`
 
-- `InputFIFO` packs the incoming bytes into 8-byte words, adapting the
-  byte stream to the wider input of the `Lexer`. The same words are also
-  written to the `InputBuffer`, so we can retrieve the original values
-  later.
+- `InputFIFO` queues the 8-byte batches from the UART wrapper and pads
+  a partial batch with spaces, so the `Lexer` always receives full
+  8-byte words. The same words are also written to the `InputBuffer`, so
+  we can retrieve the original values later.
 - `Lexer` examines all eight bytes of a word in parallel and can accept
   one word per cycle when unstalled. It carries string and escape state
   across word boundaries, then emits structural characters and
   recognized keys as symbols with their byte positions. Each output
   batch contains up to eight symbols in input order.
 - `ChannelFifo` buffers symbols, accepting batches of up to eight from
-  the `Lexer` and delivering up to two symbols per cycle to the
-  `PushdownAutomaton`. This absorbs bursts of symbols and stalls the
+  the `Lexer` and delivering up to `pdaWidth` symbols per cycle (two by
+  default) to the `PushdownAutomaton`. This absorbs bursts of symbols and stalls the
   lexer if there isn't room for its next batch.
 - `PushdownAutomaton` uses a stack to keep track of the current path
   through the JSON and compares it with the query the FPGA has been
-  synthesized to match. When it finds a matching value, it sends the
-  value's location and length to the `AttributeLoader`. It also signals
+  synthesized to match. It processes up to `pdaWidth` symbols per cycle,
+  one after another. When it finds a matching value, it sends the
+  value's location and length to the `AttributeLoader`, holding up to
+  `pdaWidth` matches if several are found in the same cycle. It also signals
   the end of a record when it encounters the final `}` of the JSON.
 - `InputBuffer` stores the original JSON bytes while the symbols move
   through the pipeline. The `AttributeLoader` reads from this buffer to
@@ -190,8 +192,8 @@ flowchart LR
 #### `parser`
 
 - `ValueParserBank` groups the numeric and string parser channels. Each
-  channel has its own queue and `ChunkToBytes`, so the parsers can work
-  in parallel.
+  channel has its own `ChunkToBytes`, fed by a four-entry queue followed
+  by a two-entry queue, so the parsers can work in parallel.
 - `ChunkToBytes` takes the relevant bytes from each `ValueChunk` and
   sends them to the parser one byte at a time.
 - `NumberParser` reads a JSON number and produces its parsed components
@@ -216,7 +218,10 @@ flowchart LR
 #### UART wrapper
 
 - `UartRx` receives the JSON bytes from our computer over UART and
-  passes them to `Accelerator`.
+  passes them to `ByteBatcher`.
+- `ByteBatcher` packs the bytes into 8-byte batches for `Accelerator`.
+  When it sees the newline that ends a record, it sends the partial
+  batch right away.
 - `UartTx` sends the serialized response back to our computer over UART,
   completing the flow.
 
@@ -235,6 +240,10 @@ we would do `Seq(Seq("user", "name"), Seq("id"))`.
 | `maxDepth`                        | The maximum object-key path depth (default: 8).                                                                                                                                                                                             |
 | `filters`                         | Optional predicates on fields we extract. A record is kept only if all predicates pass. Integers support `==`, `<`, `<=`, `>`, and `>=`, while strings support exact equality. A missing or invalid field fails any predicate that uses it. |
 | `numericParsers`, `stringParsers` | How many parsers of each kind can work in parallel (default: one each). We only generate parsers for the kinds of fields we extract.                                                                                                        |
+
+Separately from `JsonPathConfig`, `Accelerator` and `AcceleratorTop`
+take `pdaWidth`, the number of symbols the `PushdownAutomaton` processes
+per cycle (default: 2).
 
 For example, suppose we want to extract `id` and `user.name`, and only
 keep records whose `id` is exactly `42`. We configure JAW like this:
@@ -390,7 +399,67 @@ untested.
 
 ## FPGA Implementation and Performance
 
-<!-- TODO: Lucas: Must add here once Lucas is done -->
+We wanted to explore the possible benefit of parallelizing JAW. Adding parallelization might decrease the number of cycles, but with a trade-off in area. Therefore, doing a Design Space Exploration would help us verify and validate the specific trade-off between different configurations.
+
+JAW mainly has 3 knobs to tweak: the width of the PDA, meaning how many symbols the PDA can process at a time, and the number of number- and string parsers. The different values are:
+
+  | Parameter        | What it controls                                 | Values  |
+  | ---------------- | ------------------------------------------------ | ------- |
+  | `pdaWidth`       | Symbols the pushdown automaton handles per cycle | 1, 2, 4 |
+  | `numericParsers` | Number of number parsers working in parallel     | 1, 2, 4 |
+  | `stringParsers`  | Number of string parsers working in parallel     | 1, 2, 4 |
+
+This gives a total of 27 configurations.
+
+We use the naming convention `wX-nY-sZ` to denote the PDA width, the number of number parsers and the number of string parsers. Meaning, `w2-n1-s1` is PDA width 2, one number parser and one string parser. Everything else, like the query, filters and buffer sizes, is fixed.
+
+Every configuration has been simulated using two sets of records: one with a nested record with mixed fields, a record padded with fields we don't query, a record with long strings and one that is rejected by the filter, and a more stressful set, with records packed with numbers and strings, to see what extra parsers can do. We counted the area, number of cycles and throughput.
+
+In order to gauge the throughput, all configs were also synthesized in Vivado to compare the area of each configuration. Synthesis also gives a first check of whether a configuration can meet timing at 100 MHz. However, synthesis can only estimate the delays of the wires, so five of the configurations were also placed and routed to find the highest clock frequency they actually pass timing at. We picked our default, the smallest one, the one with the fewest cycles, the fastest one without a PDA width of 4, and the fastest one on the stress records with a PDA width of at most 2. Each candidate got up to three clock targets, so the clock we report is the best target we tried, not a proven maximum.
+
+The simulation gives us the number of cycles, while the routing gives us the clock frequency. Neither tells us the throughput on its own, so we combine them:
+
+$$
+\text{Throughput} = \frac{\sum \text{input bytes}}{\sum \text{cycles}} \times f_{\text{clk}} \quad \left[\frac{\text{B}}{\text{cycle}} \times \text{MHz} = \frac{\text{MB}}{\text{s}}\right]
+$$
+
+The cycle count includes the reset cycle between records. Note, this is the throughput of the core alone. The UART on the board only moves 11,520 B/s, so in practice the UART is the bottleneck.
+
+### Area
+
+Area turned out not to be a concern. The smallest configuration, `w1-n1-s1`, uses 3,389 LUTs, which is 5.3% of the 63,400 LUTs on the FPGA, and the largest, `w4-n4-s4`, uses 8,064 LUTs (12.7%). Our default `w2-n1-s1` uses 3,660 LUTs. Every configuration uses a single block RAM tile and no DSPs.
+
+The string parsers are by far the most expensive part to add. Going from one to two string parsers costs between 750 and 1,110 LUTs depending on the PDA width, while an extra number parser only costs around 400 LUTs. Widening the PDA from 1 to 2 costs around 270 LUTs, and from 2 to 4 around 650 more. These numbers are from synthesis and include the UART wrapper.
+
+### Throughput and clock frequency
+
+On our board test records, the extra hardware barely does anything. All 27 configurations need between 666 and 697 cycles, so the spread is under 5%. Widening the PDA from 1 to 2 saves 26 cycles, a second string parser saves 4 more, and extra number parsers make no difference at all. This makes sense, since the query only extracts one number field, so an ordinary record only gives the number parsers one value to work on.
+
+The stress records tell a different story. With records packed with numbers, a second number parser cuts the cycles from 1,174 to 1,039, which is 11.5% fewer. A second string parser saves 3.4%, and two of each saves 14.6%. Going to four parsers of either kind never helped further, meaning two parsers is enough to keep up with the rest of the pipeline.
+
+A PDA width of 4 saves at most one cycle compared to a width of 2. However, every width-4 configuration already misses 100 MHz after synthesis, by 4.35 ns. Therefore, the wider PDA costs far more in clock frequency than it saves in cycles.
+
+After routing, the five candidates reached the following clock frequencies and throughput:
+
+| Configuration        | LUTs  | Clock   | Board test records | Stress records |
+| -------------------- | ----: | ------: | -----------------: | -------------: |
+| `w2-n1-s1` (default) | 3,617 | 107 MHz | 234.7 MB/s         | 130.5 MB/s     |
+| `w2-n1-s2`           | 4,734 | 102 MHz | 225.1 MB/s         | 128.8 MB/s     |
+| `w2-n2-s2`           | 5,170 | 102 MHz | 225.1 MB/s         | 145.6 MB/s     |
+| `w1-n1-s1`           | 3,345 | 104 MHz | 219.6 MB/s         | 126.7 MB/s     |
+| `w4-n1-s2`           | 5,032 | 76 MHz  | 168.0 MB/s         | 96.0 MB/s      |
+
+Adding a second string parser lowers the clock from 107 MHz to 102 MHz, while only saving 0.6% of the cycles on the board test records. Therefore, `w2-n1-s2` ends up slower than our default. The width-4 candidate failed timing at both 100 MHz and 77 MHz, and only passed at 76 MHz, which makes it 28% slower than the default.
+
+Looking at the timing reports explains why. For all the width-1 and width-2 candidates, the slowest path runs from the parser bank to the assembler that builds the output record. Most of the delay on this path is wiring, between 74% and 81%, and every extra parser makes it longer, from 8.6 ns for the default to 9.5 ns for `w2-n2-s2`. For width 4, the slowest path is instead inside the PDA, from its state register back to itself through 16 levels of logic. Since the state after one symbol is needed for the next, this is a loop, and it cannot simply be pipelined.
+
+### What we found
+
+Our default configuration, `w2-n1-s1`, turned out to be the best for ordinary records. It reaches the highest clock frequency of all the candidates, 107 MHz, and with that the highest throughput on the board test records, 234.7 MB/s, while being the second smallest configuration. Together with `w1-n1-s1`, it is the only configuration that is not beaten on both area and performance by another candidate.
+
+The only case where more parallelism pays off is records packed with numbers. Here `w2-n2-s2` reaches 145.6 MB/s, which is 11.6% more than the default. However, it is 4.1% slower on the board test records and uses 43% more LUTs. Since the queries we have looked at only extract a few numbers, we kept `w2-n1-s1` as our default.
+
+In general, parallelism only pays off when there is work for it, and every extra parser makes the paths around it longer. A register stage between the parser bank and the assembler would shorten the critical path, which could change which configuration comes out on top. We have not tested this.
 
 ## Agile Development
 
