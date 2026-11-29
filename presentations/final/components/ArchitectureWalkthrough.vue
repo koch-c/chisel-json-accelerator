@@ -11,7 +11,7 @@ const stages = [
   { id: 'PDA', title: 'Pushdown Automaton', bullets: ['Tracks JSON paths on a stack.', 'Reports matching value ranges.'] },
   { id: 'BUFFER', title: 'Input Buffer', bullets: ['Stores the original JSON bytes.'] },
   { id: 'LOADER', title: 'Attribute Loader', bullets: ['Fetches matching value bytes.', 'Sends chunks and records their order.'] },
-  { id: 'UNPACK', title: 'Queue + ChunkToBytes', bullets: ['Buffers chunks per parser.', 'Feeds one byte at a time.'] },
+  { id: ['NUM_UNPACK', 'STR_UNPACK'], title: 'FIFO + ChunkToBytes', bullets: ['Each lane buffers its own chunks.', 'Feeds one byte at a time.'] },
   { id: ['NUM', 'STR'], title: 'Number + String Parsers', bullets: ['Parse by type.'] },
   { id: 'REORDER', title: 'Reorder Queue', bullets: ['Tracks field IDs and parser channels.', 'Marks record boundaries.'] },
   { id: 'ASSEMBLER', title: 'Record Assembler', bullets: ['Fills field slots in configured order.', 'Records each field’s status.'] },

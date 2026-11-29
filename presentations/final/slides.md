@@ -82,6 +82,32 @@ layout: cover
 </figure>
 
 ---
+
+# Parameterization
+
+- We use `JsonPathConfig` to parameterize the generator.
+- `fields` sets paths, types, and output order.
+- `filters` keeps only records with `id == 42` in this example.
+
+```scala
+val config = JsonPathConfig(
+  fields = Seq(
+    FieldSpec(Seq("id"), ValueType.Int64),
+    FieldSpec(Seq("user", "name"), ValueType.String, stringBytes = 32)
+  ),
+  filters = Seq(
+    FilterSpec(Seq("id"), CompareOp.Eq, IntLit(BigInt(42)))
+  )
+)
+```
+
+- **Example.**
+```text
+{"user":{"name":"Ada"},"id":42}  -> id = 42, name = Ada
+{"user":{"name":"Ada"},"id":43}  -> rejected
+```
+
+---
 clicks: 12
 ---
 
@@ -125,9 +151,8 @@ flowchart LR
         end
 
         subgraph PARSE[parser]
-            UNPACK[Queue +<br/>ChunkToBytes]
-            UNPACK --> NUM[Number<br/>Parser]
-            UNPACK --> STR[String<br/>Parser]
+            NUM_UNPACK[FIFO +<br/>ChunkToBytes] --> NUM[Number<br/>Parser]
+            STR_UNPACK[FIFO +<br/>ChunkToBytes] --> STR[String<br/>Parser]
         end
 
         subgraph OUTPUT[output]
@@ -137,7 +162,7 @@ flowchart LR
             FILTER --> SERIALIZER
         end
 
-        LOADER -->|Values| UNPACK
+        LOADER -->|Values| NUM_UNPACK & STR_UNPACK
         LOADER -->|Order| REORDER
         NUM --> ASSEMBLER
         STR --> ASSEMBLER
@@ -159,39 +184,13 @@ flowchart LR
 
     class INPUT,LEXER,FIFO,PDA,LOADER extractNode
     class BUFFER memoryNode
-    class UNPACK,NUM,STR parserNode
+    class NUM_UNPACK,STR_UNPACK,NUM,STR parserNode
     class REORDER,ASSEMBLER,FILTER,SERIALIZER outputNode
     class RX,TX uartNode
 ```
 
 </ArchitectureWalkthrough>
 </div>
-
----
-
-# Parameterization
-
-- We use `JsonPathConfig` to parameterize the generator.
-- `fields` sets paths, types, and output order.
-- `filters` keeps only records with `id == 42` in this example.
-
-```scala
-val config = JsonPathConfig(
-  fields = Seq(
-    FieldSpec(Seq("id"), ValueType.Int64),
-    FieldSpec(Seq("user", "name"), ValueType.String, stringBytes = 32)
-  ),
-  filters = Seq(
-    FilterSpec(Seq("id"), CompareOp.Eq, IntLit(BigInt(42)))
-  )
-)
-```
-
-- **Example.**
-```text
-{"user":{"name":"Ada"},"id":42}  -> id = 42, name = Ada
-{"user":{"name":"Ada"},"id":43}  -> rejected
-```
 
 ---
 
