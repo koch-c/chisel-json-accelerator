@@ -328,7 +328,65 @@ the integration tests defined in `AcceleratorTest`.
 
 ### Scala Library
 
-<!-- TODO: Søren: Must add here once Søren has written and tested the scala library -->
+In order to create a better user experience we added a small Scala
+library in `client/`. This library can send a JSON object to the board,
+take the binary output from JAW and turn it into values. It uses the
+same `JsonPathConfig` from which the hardware is generated, guaranteeing
+that the client and the generated hardware use the same record layout.
+
+To send one JSON file to a board programmed with the bitstream from
+`GenerateAcceleratorTop`:
+
+```bash
+sbt "client/runMain Main /dev/ttyUSB1 client/record.json"
+```
+
+As mentioned in the "Running and testing JAW" paragraph, `/dev/ttyUSB1`
+should be changed if your board's UART port differs. If on Windows this
+could be the `COM4` port. It is also required that the file holds one
+JSON object on a single line of max 4096 bytes, including the line feed.
+
+`client/record.json` holds the first smoke test request from
+`fpga/FpgaTestCases.scala`:
+
+```json
+{"sensor":{"status":"ready"},"user":{"id":99,"profile":{"city":"Aarhus"},"name":"Ada"},"id":4294967303}
+```
+
+The expected output would then be:
+
+```text
+id = 4294967303
+user.name = "Ada"
+user.profile.city = "Aarhus"
+sensor.status = "ready"
+```
+
+If a field is not valid it will be shown as `(missing)`, `(invalid)` for
+a value of an unexpected type, or `(too large)` if the number is out of
+range or the string is too long.
+
+The same query can be achieved from our own code:
+
+```scala
+Using.resource(new SerialTransport("/dev/ttyUSB1")) { transport =>
+  val client = new AcceleratorClient(transport, FpgaProfile.config)
+  client.query(
+    """{"id":4294967303,"user":{"name":"Ada"},"sensor":{"status":"ready"}}"""
+  ) match {
+    case Kept(values) => println(values)
+    case Rejected     => println("rejected by the filters")
+    case other        => println(s"no usable reply: $other")
+  }
+}
+```
+
+`Kept` holds one value per field in configuration order. The client
+tests run with `sbt client/test` and use a fake serial port, so they
+need no board. They check the decoding against the expected replies of
+the UART smoke test. As of the handin deadline, we have not yet run the
+library against the physical board, so the serial connection itself is
+untested.
 
 ## FPGA Implementation and Performance
 
