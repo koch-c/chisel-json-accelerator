@@ -1,0 +1,5 @@
+minimumReleaseAgeExclude:
+  - '@slidev/cli@53.2.0'
+  - '@slidev/client@53.2.0'
+  - '@slidev/parser@53.2.0'
+  - '@slidev/types@53.2.0'

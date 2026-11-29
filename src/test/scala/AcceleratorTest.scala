@@ -3,117 +3,197 @@ import chiseltest._
 import org.scalatest.flatspec.AnyFlatSpec
 
 class AcceleratorSpec extends AnyFlatSpec with ChiselScalatestTester {
-  val key = "temperature"
+  private class Driver(c: Accelerator, stall: Boolean) {
+    val output = scala.collection.mutable.ArrayBuffer.empty[Int]
+    var completions = 0
+    var allowOutput = true
+    private var cycles = 0
+    private var heldByte: Option[Int] = None
 
-  def initialize(c: Accelerator): Unit = {
-    c.clock.setTimeout(0)
-    c.io.uartRx.poke(true.B)
-    c.reset.poke(true.B)
-    c.clock.step(2)
-    c.reset.poke(false.B)
-    c.clock.step(4)
-  }
+    def tick(): Unit = {
+      val ready = allowOutput && (!stall || cycles % 5 == 0)
+      c.io.out.ready.poke(ready.B)
+      val valid = c.io.out.valid.peek().litToBoolean
+      heldByte.foreach { byte =>
+        assert(valid, "Output valid dropped while stalled")
+        c.io.out.bits.expect(byte.U)
+      }
+      if (valid) {
+        val byte = c.io.out.bits.peek().litValue.toInt
+        if (ready) output += byte
+        heldByte = if (ready) None else Some(byte)
+      } else heldByte = None
+      if (c.io.done.peek().litToBoolean) completions += 1
+      c.clock.step()
+      cycles += 1
+    }
 
-  def send(c: Accelerator, text: String, cyclesPerBit: Int): Unit = {
-    for (char <- text) {
-      val frame = Seq(false) ++ (0 until 8).map(bit => ((char.toInt >> bit) & 1) != 0) ++ Seq(true)
-      for (bit <- frame) {
-        c.io.uartRx.poke(bit.B)
-        c.clock.step(cyclesPerBit)
+    def send(text: String): Unit = {
+      for (byte <- text.getBytes("UTF-8")) {
+        c.io.in.valid.poke(true.B)
+        c.io.in.bits.poke((byte & 0xff).U)
+        var waited = 0
+        while (!c.io.in.ready.peek().litToBoolean && waited < 2000) {
+          tick()
+          waited += 1
+        }
+        assert(waited < 2000, "Input remained stalled")
+        tick()
+        c.io.in.valid.poke(false.B)
       }
     }
-    c.io.uartRx.poke(true.B)
-  }
 
-  def receive(c: Accelerator, expected: String, cyclesPerBit: Int, budget: Int): Unit = {
-    for (char <- expected) {
+    def waitFor(condition: => Boolean): Unit = {
       var waited = 0
-      while (c.io.uartTx.peek().litToBoolean && waited < budget) {
-        c.clock.step()
+      while (!condition && waited < 2000) {
+        tick()
         waited += 1
       }
-      assert(waited < budget, s"Timed out waiting for response character $char")
-      val frame = Seq(false) ++ (0 until 8).map(bit => ((char.toInt >> bit) & 1) != 0) ++ Seq(true)
-      for (bit <- frame; _ <- 0 until cyclesPerBit) {
-        c.io.uartTx.expect(bit.B)
-        c.clock.step()
+      assert(condition, "Timed out waiting for extraction")
+    }
+
+    def expect(text: String): Unit =
+      expectBytes(text.getBytes("UTF-8").map(_ & 0xff).toSeq)
+
+    def expectBytes(bytes: Seq[Int]): Unit = {
+      assert(output.toSeq == bytes, s"Unexpected raw output: ${output.toSeq}")
+      output.clear()
+    }
+
+    def record(json: String, expected: String): Unit =
+      recordBytes(json, expected.getBytes("UTF-8").map(_ & 0xff).toSeq)
+
+    def recordBytes(json: String, expected: Seq[Int]): Unit = {
+      val previous = completions
+      send(json)
+      waitFor(completions > previous)
+      for (_ <- 0 until 4) tick()
+      assert(completions == previous + 1, "Expected exactly one done pulse")
+      expectBytes(expected)
+    }
+  }
+
+  private def run(config: JsonPathConfig, stall: Boolean = false)(
+      body: Driver => Unit
+  ): Unit = {
+    test(new Accelerator(config)) { c =>
+      c.io.in.valid.poke(false.B)
+      c.io.in.bits.poke(0.U)
+      c.io.out.ready.poke(true.B)
+      body(new Driver(c, stall))
+    }
+  }
+
+  "Accelerator" should "assemble mixed fields in config order under stalls" in {
+    val cfg = JsonPathConfig(
+      Seq(
+        FieldSpec(Seq("n")),
+        FieldSpec(Seq("s"), ValueType.String, 2),
+        FieldSpec(Seq("w"), ValueType.Int64)
+      ),
+      numericParsers = 2
+    )
+    run(cfg, stall = true) { d =>
+      d.recordBytes(
+        """{"w":-1,"s":"abc","n":0}""" + "\n",
+        Seq(1, 29) ++ Seq.fill(8)(0) ++ Seq.fill(8)(255)
+      )
+      d.recordBytes(
+        """{"s":"xy","s":"a","n":2147483648}""" + "\n",
+        Seq(1, 7, 0, 0, 0, 0, 1, 0, 97, 0) ++ Seq.fill(8)(0)
+      )
+      d.recordBytes("""{"s":1}""" + "\n", Seq(1, 8) ++ Seq.fill(16)(0))
+    }
+  }
+  it should "hold completion until LF and output acceptance" in {
+    run(JsonPathConfig(Seq(FieldSpec(Seq("v"))))) { d =>
+      d.allowOutput = false
+      d.send("{\"v\": 1}")
+      for (_ <- 0 until 80) d.tick()
+      assert(d.completions == 0)
+      d.allowOutput = true
+      d.waitFor(d.output.length == 6)
+      for (_ <- 0 until 10) d.tick()
+      assert(d.completions == 0)
+      d.recordBytes("\n", Seq(1, 1, 1, 0, 0, 0))
+    }
+  }
+
+  it should "AND signed integer and exact string predicates" in {
+    val n = Seq("n")
+    val s = Seq("s")
+    val config = JsonPathConfig(
+      Seq(FieldSpec(n), FieldSpec(s, ValueType.String, 4)),
+      filters = Seq(
+        FilterSpec(n, CompareOp.Lt, IntLit(0)),
+        FilterSpec(s, CompareOp.Eq, StrLit("Ada"))
+      )
+    )
+    run(config, stall = true) { d =>
+      val kept = Seq(1, 5, 255, 255, 255, 255, 3, 0, 65, 100, 97, 0)
+      d.recordBytes("{\"s\":\"Ada\",\"n\":-1}\n", kept)
+      d.recordBytes("{\"s\":\"Ada!\",\"n\":-1}\n", Seq(0))
+      d.recordBytes("{\"s\":\"Ada\",\"n\":1}\n", Seq(0))
+      d.recordBytes("{\"s\":\"Ada\"}\n", Seq(0))
+      d.recordBytes("{\"s\":\"Ada\",\"n\":2147483648}\n", Seq(0))
+      d.recordBytes("{\"s\":\"Ada\",\"n\":null}\n", Seq(0))
+      d.recordBytes("{\"s\":\"Ada\",\"n\":-1}\n", kept)
+    }
+  }
+
+  it should "match the FPGA profile for nested fields and filter boundaries" in {
+    run(FpgaProfile.config, stall = true) { d =>
+      for (request <- FpgaTestCases.requests) {
+        withClue(s"${request.name}: ") {
+          d.recordBytes(request.json + "\n", request.expected)
+        }
       }
     }
   }
 
-  def expectLeds(c: Accelerator, found: Boolean): Unit = {
-    c.io.LED16_R.expect((!found).B)
-    c.io.LED16_G.expect(found.B)
-    c.io.LED16_B.expect(false.B)
-  }
-
-  def expectQuiet(c: Accelerator, cycles: Int): Unit = {
-    for (_ <- 0 until cycles) {
-      c.io.uartTx.expect(true.B)
-      c.clock.step()
+  it should "send a rejection byte between two kept records" in {
+    val path = Seq("v")
+    val config = JsonPathConfig(
+      Seq(FieldSpec(path)),
+      filters = Seq(FilterSpec(path, CompareOp.Gt, IntLit(0)))
+    )
+    run(config) { d =>
+      d.recordBytes("{\"v\":1}\n", Seq(1, 1, 1, 0, 0, 0))
+      d.recordBytes("{\"v\":0}\n", Seq(0))
+      d.recordBytes("{\"v\":2}\n", Seq(1, 1, 2, 0, 0, 0))
     }
   }
 
-  val documents = Seq(
-    ("matching key", """{ "temperature": 25, "humidity": 60 }""", true, "25\nFOUND\n"),
-    ("missing key", """{ "humidity": 60 }""", false, "NOT_FOUND\n"),
-    ("long matching input", """{"padding":"""" + ("x" * 257) + """","temperature":25}""", true, "25\nFOUND\n"),
-    ("long missing input", """{"padding":"""" + ("x" * 257) + """","humidity":60}""", false, "NOT_FOUND\n"),
-    ("nested string value", """{"meta":{"temperature":"twenty-five"}}""", true, "\"twenty-five\"\nFOUND\n")
-  )
-
-  for (cyclesPerBit <- Seq(8, 10); (label, json, found, response) <- documents) {
-    "Accelerator" should s"report $label exactly once with $cyclesPerBit clocks per bit" in {
-      test(new Accelerator(key, cyclesPerBit * 10, 10)) { c =>
-        initialize(c)
-        c.io.LED16_R.expect(false.B)
-        c.io.LED16_G.expect(false.B)
-        expectQuiet(c, 20)
-        val padded = json.padTo((json.length + 7) / 8 * 8, ' ')
-        fork {
-          send(c, padded, cyclesPerBit)
-        }.fork {
-          receive(c, response, cyclesPerBit,
-            (padded.length + 12) * 10 * cyclesPerBit)
-        }.join()
-        c.clock.step()
-        expectLeds(c, found)
-        // More input must not retrigger a response or replace the latched result.
-        fork {
-          send(c, "{}      ", cyclesPerBit)
-        }.fork {
-          expectQuiet(c, 100 * cyclesPerBit)
-        }.join()
-        expectLeds(c, found)
-      }
+  it should "send invalid or missing Int64 slots when there are no filters" in {
+    val config = JsonPathConfig(Seq(FieldSpec(Seq("v"), ValueType.Int64)))
+    run(config) { d =>
+      d.recordBytes("{\"v\":-12.5}\n", Seq(1, 2) ++ Seq.fill(8)(0))
+      d.recordBytes("{}\n", Seq(1, 0) ++ Seq.fill(8)(0))
     }
   }
 
-  it should "wait for final-block padding and accept a new document after reset" in {
-    val cyclesPerBit = 8
-    test(new Accelerator(key, cyclesPerBit * 10, 10)) { c =>
-      initialize(c)
-      send(c, "{}", cyclesPerBit)
-      expectQuiet(c, 100)
-      c.io.LED16_R.expect(false.B)
-      c.io.LED16_G.expect(false.B)
-      fork {
-        send(c, "      ", cyclesPerBit)
-      }.fork {
-        receive(c, "NOT_FOUND\n", cyclesPerBit, 1000)
-      }.join()
-      expectLeds(c, found = false)
-      initialize(c)
-      c.io.LED16_R.expect(false.B)
-      c.io.LED16_G.expect(false.B)
-      val json = """{"temperature":1}"""
-      fork {
-        send(c, json.padTo((json.length + 7) / 8 * 8, ' '), cyclesPerBit)
-      }.fork {
-        receive(c, "1\nFOUND\n", cyclesPerBit, 3000)
-      }.join()
-      expectLeds(c, found = true)
-      expectQuiet(c, 1000)
+  it should "wait for the rejection byte or final kept byte to be accepted" in {
+    val path = Seq("v")
+    val config = JsonPathConfig(
+      Seq(FieldSpec(path)),
+      filters = Seq(FilterSpec(path, CompareOp.Eq, IntLit(1)))
+    )
+    run(config) { d =>
+      d.allowOutput = false
+      d.send("{}\n")
+      for (_ <- 0 until 30) d.tick()
+      assert(d.completions == 0 && d.output.isEmpty)
+      d.allowOutput = true
+      d.waitFor(d.completions == 1)
+      d.expectBytes(Seq(0))
+      d.send("{\"v\":1}\n")
+      d.waitFor(d.output.length == 5)
+      d.allowOutput = false
+      for (_ <- 0 until 20) d.tick()
+      assert(d.completions == 1 && d.output.length == 5)
+      d.allowOutput = true
+      d.waitFor(d.completions == 2)
+      d.expectBytes(Seq(1, 1, 1, 0, 0, 0))
     }
   }
 }
