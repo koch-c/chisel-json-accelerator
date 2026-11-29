@@ -381,7 +381,9 @@ Using.resource(new SerialTransport("/dev/ttyUSB1")) { transport =>
 
 `Kept` holds one value per field in configuration order. The client
 tests run with `sbt client/test` and use a fake serial port, so they
-need no board.
+need no board. They check the decoding against the expected replies of
+the UART smoke test. We have not yet run the library against the
+physical board, so the serial connection itself is untested.
 
 ## FPGA Implementation and Performance
 
