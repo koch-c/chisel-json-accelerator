@@ -29,7 +29,8 @@ if ((${#files[@]} == 0)); then
 fi
 
 printf -v args ' %s' "${files[@]}"
-sbt "Compile / scalafmtOnly$args"
+# The root-relative paths are explicit; don't resolve them again in client/.
+sbt ";set Compile / scalafmtOnly / aggregate := false; Compile / scalafmtOnly$args"
 
 if ! git --literal-pathspecs diff --quiet -- "${files[@]}"; then
   printf 'pre-commit: scalafmt changed staged files. Review the changes, stage them, and commit again.\n' >&2
