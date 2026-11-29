@@ -351,7 +351,25 @@ The pipelining idea is untested.
 ---
 
 # Scala Library
-<!-- TODO: Søren ADD -->
+
+- Runs on the computer and turns JAW's binary reply into values.
+- Handles the UART framing: sends one line, waits for the full reply.
+- Reads the same `JsonPathConfig` as the hardware, so the layouts match.
+
+```bash
+sbt "client/runMain Main /dev/ttyUSB1 client/record.json"
+```
+
+```text
+{"sensor":{"status":"ready"},"user":{"name":"Ada"},"id":4294967303}
+
+id = 4294967303
+user.name = "Ada"
+user.profile.city = (missing)
+sensor.status = "ready"
+```
+
+- Tested in software against the smoke test replies. Not yet run on the board.
 
 ---
 
