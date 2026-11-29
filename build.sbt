@@ -13,6 +13,7 @@ addCompilerPlugin(
 )
 libraryDependencies += "org.chipsalliance" %% "chisel" % chiselVersion
 libraryDependencies += "edu.berkeley.cs" %% "chiseltest" % "6.0.0"
+libraryDependencies += "com.fasterxml.jackson.core" % "jackson-core" % "2.20.1" % Test
 
 // Registers the host-side client library in client/ as an sbt subproject.
 lazy val client = project
