@@ -22,7 +22,7 @@ class ValueParserBank(config: JsonPathConfig) extends Module {
     val strings = Vec(config.strings, Decoupled(new TextBeat))
   })
   for (i <- 0 until config.channelCount) {
-    val unpack = Module(new WordUnpacker)
+    val unpack = Module(new ChunkToBytes)
     val channelQueue = Module(new Queue(new ValueChunk, 4))
     val unpackStage = Module(new Queue(new ValueChunk, 2))
     channelQueue.io.enq <> io.channels(i)
