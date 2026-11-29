@@ -314,6 +314,17 @@ receiver may drop bytes.
 
 <!-- TODO: Change the but only if it becomes configurable -->
 
+### Golden Model
+
+`AcceleratorGoldenModel` is a plain scala model that functions as the
+golden model for JAW. It uses `jackson-core` as a test-only dependency,
+and uses the software parser to traverse and find relevant fields of the
+input JSON. If a key has multiple matches, the last is kept, just like
+in JAW. After the relevant values has been found, a filter checks if the
+values match the parameterization and decides whether or not to keep it,
+and a serializer converts the result to the binary output described in
+[Parameterization](#parameterization).
+
 ### Scala Library
 
 <!-- TODO: Søren: Must add here once Søren has written and tested the scala library -->
