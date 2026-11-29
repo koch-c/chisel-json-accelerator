@@ -311,6 +311,7 @@ For manual testing, use **115200 baud, 8N1, no flow control**. Send one
 JSON object followed by LF, with at most 4,096 bytes including the LF.
 Wait for the complete binary reply before sending the next object or the
 receiver may drop bytes.
+
 <!-- TODO: Change the byt limit if it becomes configurable -->
 
 ### Scala Library
@@ -412,8 +413,11 @@ We primarily focus on the architecture of JAW and created implementation
 plans. We then made agents create an implementation of our architecture
 plan, and we iterated over the generated code many times together with
 the agent, so the end result was efficient and was an implementation of
-what we required. When the agent was incapable of delivering, we
-implemented parts of the chisel code ourselves. We adopted this approach
-to try and learn the future of chip design, where agents increasingly
-will write the code for us, and the chip designers must be critic and
-validate the generated code.
+what we required. We adopted this approach to try and learn the future
+of chip design, where agents increasingly will write the code for us,
+and the chip designers must be critic and validate the generated code.
+
+We also used LLMs and agents to assists us in writing and creating this
+README and the finale presentation. All text the LLMs have generated has
+been thoroughly read through, validated and sometimes altered to make
+sure it convey the meaning we intended.
