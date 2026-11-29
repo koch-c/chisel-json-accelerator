@@ -11,8 +11,8 @@ object Protocol {
   val FoundSuffix: String = "\nFOUND\n"
   val MissingReply: String = "NOT_FOUND\n"
 
-  /** Turns a JSON document into the exact bytes to write to the UART:
-    * UTF-8 encoded and space-padded to a multiple of `WordSize` bytes.
+  /** Turns a JSON document into the exact bytes to write to the UART: UTF-8
+    * encoded and space-padded to a multiple of `WordSize` bytes.
     */
   def encode(json: String): Array[Byte] = {
     // Pad the bytes
@@ -30,7 +30,7 @@ object Protocol {
     text.endsWith(FoundSuffix) || text.endsWith(MissingReply)
   }
 
-  //Turns a complete reply into a result.
+  // Turns a complete reply into a result.
   def decode(reply: Array[Byte]): QueryResult = {
     val text = new String(reply, StandardCharsets.UTF_8)
     // Check for an exact match, not endsWith: noise before "NOT_FOUND\n" means

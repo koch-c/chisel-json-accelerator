@@ -21,7 +21,8 @@ class ProtocolSpec extends AnyFlatSpec {
   }
 
   it should "count bytes, not characters" in {
-    val json = """{"city":"Århus"}""" // 16 characters, but Å is 2 bytes in UTF-8
+    val json =
+      """{"city":"Århus"}""" // 16 characters, but Å is 2 bytes in UTF-8
     assert(json.length == 16)
     assert(bytes(json).length == 17)
     val encoded = Protocol.encode(json)
@@ -36,14 +37,32 @@ class ProtocolSpec extends AnyFlatSpec {
   }
 
   it should "not treat a partial reply as complete" in {
-    for (partial <- Seq("", "2", "25", "25\n", "25\nFO", "25\nFOUND", "NOT_FOU", "NOT_FOUND")) {
-      assert(!Protocol.isComplete(bytes(partial)), s"treated ${partial.replace("\n", "\\n")} as complete")
+    for (
+      partial <- Seq(
+        "",
+        "2",
+        "25",
+        "25\n",
+        "25\nFO",
+        "25\nFOUND",
+        "NOT_FOU",
+        "NOT_FOUND"
+      )
+    ) {
+      assert(
+        !Protocol.isComplete(bytes(partial)),
+        s"treated ${partial.replace("\n", "\\n")} as complete"
+      )
     }
   }
 
   "Protocol.decode" should "return the value of a found key" in {
     assert(Protocol.decode(bytes("25\nFOUND\n")) == Found("25"))
-    assert(Protocol.decode(bytes("\"twenty five\"\nFOUND\n")) == Found("\"twenty five\""))
+    assert(
+      Protocol.decode(bytes("\"twenty five\"\nFOUND\n")) == Found(
+        "\"twenty five\""
+      )
+    )
     assert(Protocol.decode(bytes("{\"a\":1}\nFOUND\n")) == Found("{\"a\":1}"))
   }
 
@@ -56,7 +75,16 @@ class ProtocolSpec extends AnyFlatSpec {
   }
 
   it should "reject a reply that matches neither format" in {
-    for (reply <- Seq("", "hello", "25\nFOUND", "FOUND\n", "NOT_FOUND", "xNOT_FOUND\n")) {
+    for (
+      reply <- Seq(
+        "",
+        "hello",
+        "25\nFOUND",
+        "FOUND\n",
+        "NOT_FOUND",
+        "xNOT_FOUND\n"
+      )
+    ) {
       assert(Protocol.decode(bytes(reply)) == UnexpectedReply(reply))
     }
   }

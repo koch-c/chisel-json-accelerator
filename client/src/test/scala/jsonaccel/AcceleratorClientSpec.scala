@@ -10,7 +10,10 @@ class AcceleratorClientSpec extends AnyFlatSpec {
 
   val json = """{ "temperature": 25, "humidity": 60 }"""
 
-  def clientFor(transport: Transport, timeoutMillis: Int = 200): AcceleratorClient =
+  def clientFor(
+      transport: Transport,
+      timeoutMillis: Int = 200
+  ): AcceleratorClient =
     new AcceleratorClient(transport, timeoutMillis)
 
   /** Runs `body` and returns its result with the elapsed wall-clock time. */
@@ -54,7 +57,8 @@ class AcceleratorClientSpec extends AnyFlatSpec {
 
   it should "time out with nothing received when the board never answers" in {
     val transport = new FakeTransport(Seq.empty)
-    val (result, elapsed) = timed(clientFor(transport, timeoutMillis = 100).query(json))
+    val (result, elapsed) =
+      timed(clientFor(transport, timeoutMillis = 100).query(json))
     assert(result == Timeout(""))
     assert(elapsed >= 100, s"gave up after only $elapsed ms")
     assert(elapsed < 1000, s"took $elapsed ms for a 100 ms timeout")
@@ -62,12 +66,16 @@ class AcceleratorClientSpec extends AnyFlatSpec {
 
   it should "keep what arrived before timing out" in {
     val transport = new FakeTransport(Seq("25\nFO"))
-    assert(clientFor(transport, timeoutMillis = 100).query(json) == Timeout("25\nFO"))
+    assert(
+      clientFor(transport, timeoutMillis = 100).query(json) == Timeout("25\nFO")
+    )
   }
 
   it should "time out on a reply that never completes" in {
     val transport = new FakeTransport(Seq("hello"))
-    assert(clientFor(transport, timeoutMillis = 100).query(json) == Timeout("hello"))
+    assert(
+      clientFor(transport, timeoutMillis = 100).query(json) == Timeout("hello")
+    )
   }
 
   it should "apply the timeout to the whole reply, not to each read" in {
@@ -75,7 +83,8 @@ class AcceleratorClientSpec extends AnyFlatSpec {
     // the whole reply would take 4 seconds. The client must give up after
     // about 100 ms anyway.
     val transport = new FakeTransport(Seq.fill(200)("x"), delayMillis = 20)
-    val (result, elapsed) = timed(clientFor(transport, timeoutMillis = 100).query(json))
+    val (result, elapsed) =
+      timed(clientFor(transport, timeoutMillis = 100).query(json))
     assert(result.isInstanceOf[Timeout], s"expected a Timeout, got $result")
     assert(elapsed < 1500, s"took $elapsed ms for a 100 ms timeout")
   }

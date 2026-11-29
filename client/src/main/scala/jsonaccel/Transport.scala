@@ -11,11 +11,11 @@ trait Transport extends AutoCloseable {
   /** Sends all of `bytes`. */
   def write(bytes: Array[Byte]): Unit
 
-  /** Waits at most `timeoutMillis` for data and returns whatever arrived,
-    * which may be nothing (an empty array) if the time ran out.
+  /** Waits at most `timeoutMillis` for data and returns whatever arrived, which
+    * may be nothing (an empty array) if the time ran out.
     *
-    * HINT: Why return "whatever arrived" instead of "exactly n bytes"? Does
-    * the client know in advance how long the reply will be?
+    * HINT: Why return "whatever arrived" instead of "exactly n bytes"? Does the
+    * client know in advance how long the reply will be?
     */
   def read(timeoutMillis: Int): Array[Byte]
 
