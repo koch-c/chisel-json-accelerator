@@ -379,6 +379,7 @@ sensor.status = "ready"
 
 # Agile Development
 
+- **Kanban board and weekly standups:** track tasks and sync progress.
 - **Git pre-commit hook:** uses sbt’s `scalafmtOnly` to format staged files.
 - GitHub Actions.
 
