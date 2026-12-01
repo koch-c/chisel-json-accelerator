@@ -369,7 +369,7 @@ user.profile.city = (missing)
 sensor.status = "ready"
 ```
 
-- Tested in software against the smoke test replies. Not yet run on the board.
+- Tested in software against the smoke test replies.
 
 ---
 
